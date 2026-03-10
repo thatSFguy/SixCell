@@ -1,0 +1,12 @@
+{
+  "name": "GARSplus",
+  "version": "1.0.0",
+  "description": "Worldwide grid cell encoder/decoder based on lat/lon/resolution",
+  "keywords": "gars, grid, geolocation, gis, embedded, coordinates",
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "src"
+  }
+}
