@@ -1,344 +1,313 @@
 /**
  * GARSplus - Core implementation
+ *
+ * Faces: 0..2 face the +x, +y, +z axes and 3..5 the -x, -y, -z axes
+ * (x toward lat 0 lon 0, z toward the north pole). On the face whose axis
+ * is a, a point p projects to u = p[a+1] / |p[a]| and v = p[a+2] / |p[a]|
+ * (indices mod 3), both in [-1, 1]. The tangent warp s = atan(u) * 4/pi
+ * evens out cell sizes; s and t then split into 2^level cells each.
  */
 
 #include "GARSplus.h"
 #include <math.h>
 #include <string.h>
-#include <stdio.h>
-#include <stdlib.h>
 
-/* --- Internal constants --- */
+#define CELLS_MAX ((uint32_t)1 << GARSPLUS_MAX_LEVEL)
 
-static const char ALPHABET[GARSPLUS_BASE] = {
-    'A','B','C','D','E','F','G','H',
-    'J','K','L','M','N','P','Q','R',
-    'S','T','U','V','W','X','Y','Z'
-};
+static const double GP_PI = 3.14159265358979323846;
+static const double EARTH_RADIUS_M = 6371000.0;
+static const char BASE32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-static const double PI = 3.141592653589793;
+/* --- Bit helpers --- */
 
-/* --- Internal helpers --- */
-
-static double deg_to_rad(double deg) {
-    return deg * (PI / 180.0);
+/* Spread the 30 bits of v so bit k moves to bit 2k. */
+static uint64_t spread(uint32_t v) {
+    uint64_t r = 0;
+    for (int k = 0; k < GARSPLUS_MAX_LEVEL; k++)
+        r |= (uint64_t)((v >> k) & 1) << (2 * k);
+    return r;
 }
 
-static double rad_to_deg(double rad) {
-    return rad * (180.0 / PI);
+/* Inverse of spread(): collect bits 0, 2, 4, ... of v. */
+static uint32_t gather(uint64_t v) {
+    uint32_t r = 0;
+    for (int k = 0; k < GARSPLUS_MAX_LEVEL; k++)
+        r |= (uint32_t)((v >> (2 * k)) & 1) << k;
+    return r;
 }
 
-/**
- * Portable fmod that always returns a non-negative result.
- */
-static double fmod_positive(double num, double den) {
-    double result = fmod(num, den);
-    if (result < 0.0) result += den;
-    return result;
+/* The level marker bit of a level. */
+static uint64_t marker(int level) {
+    return (uint64_t)1 << (2 * (GARSPLUS_MAX_LEVEL - level));
 }
 
-/**
- * Encode a latitude coordinate index as 5 base-24 letters.
- * latcoord is the integer index: floor(abs_lat / latden)
- */
-static void encode_lat(uint32_t latcoord, char out[5]) {
-    uint32_t rem = latcoord;
-    out[0] = ALPHABET[rem / GARSPLUS_POW4]; rem %= GARSPLUS_POW4;
-    out[1] = ALPHABET[rem / GARSPLUS_POW3]; rem %= GARSPLUS_POW3;
-    out[2] = ALPHABET[rem / GARSPLUS_POW2]; rem %= GARSPLUS_POW2;
-    out[3] = ALPHABET[rem / GARSPLUS_POW1]; rem %= GARSPLUS_POW1;
-    out[4] = ALPHABET[rem];
+/* Build an ID from a face and the cell's column i and row j at a level. */
+static garsplus_id_t make_id(int face, uint32_t i, uint32_t j, int level) {
+    int shift = GARSPLUS_MAX_LEVEL - level;
+    uint64_t pos = (spread(i << shift) << 1) | spread(j << shift);
+    return ((uint64_t)face << 61) | (pos << 1) | marker(level);
 }
 
-/**
- * Reverse-lookup a character in the ALPHABET. Returns -1 if not found.
- */
-static int alpha_index(char c) {
-    for (int i = 0; i < GARSPLUS_BASE; i++) {
-        if (ALPHABET[i] == c) return i;
+/* Split a valid ID into face, i and j at its level. */
+static void split_id(garsplus_id_t id, int level, int *face, uint32_t *i, uint32_t *j) {
+    int shift = GARSPLUS_MAX_LEVEL - level;
+    uint64_t pos = (id >> 1) & (((uint64_t)1 << 60) - 1);
+    *face = (int)(id >> 61);
+    *i = gather(pos >> 1) >> shift;
+    *j = gather(pos) >> shift;
+}
+
+/* --- Projection --- */
+
+/* ID of the cell at `level` holding the direction p (need not be unit length). */
+static garsplus_id_t from_xyz(const double p[3], int level) {
+    int a = 0;
+    if (fabs(p[1]) > fabs(p[a])) a = 1;
+    if (fabs(p[2]) > fabs(p[a])) a = 2;
+    int face = a + (p[a] < 0.0 ? 3 : 0);
+    double m = fabs(p[a]);
+
+    uint32_t ij[2];
+    for (int k = 0; k < 2; k++) {
+        double s = atan(p[(a + 1 + k) % 3] / m) * (4.0 / GP_PI);
+        double c = floor((s + 1.0) * 0.5 * (double)CELLS_MAX);
+        ij[k] = (c <= 0.0) ? 0 : (c >= (double)(CELLS_MAX - 1)) ? CELLS_MAX - 1 : (uint32_t)c;
     }
-    return -1;
+    int shift = GARSPLUS_MAX_LEVEL - level;
+    return make_id(face, ij[0] >> shift, ij[1] >> shift, level);
 }
 
-/**
- * Decode 5 base-24 latitude letters back to a coordinate index.
- * Returns -1 on invalid input.
- */
-static int32_t decode_lat_letters(const char letters[5]) {
-    int32_t result = 0;
-    int idx;
-
-    idx = alpha_index(letters[0]);
-    if (idx < 0) return -1;
-    result += (int32_t)idx * GARSPLUS_POW4;
-
-    idx = alpha_index(letters[1]);
-    if (idx < 0) return -1;
-    result += (int32_t)idx * GARSPLUS_POW3;
-
-    idx = alpha_index(letters[2]);
-    if (idx < 0) return -1;
-    result += (int32_t)idx * GARSPLUS_POW2;
-
-    idx = alpha_index(letters[3]);
-    if (idx < 0) return -1;
-    result += (int32_t)idx * GARSPLUS_POW1;
-
-    idx = alpha_index(letters[4]);
-    if (idx < 0) return -1;
-    result += idx;
-
-    return result;
+/* Direction for face coordinates s, t (|s|, |t| < 2). */
+static void face_st_to_xyz(int face, double s, double t, double p[3]) {
+    int a = face % 3;
+    p[a] = (face < 3) ? 1.0 : -1.0;
+    p[(a + 1) % 3] = tan(s * (GP_PI / 4.0));
+    p[(a + 2) % 3] = tan(t * (GP_PI / 4.0));
 }
 
-/**
- * Latitude band height in degrees for a resolution.
- */
-static double lat_den(int resolution) {
-    return GARSPLUS_LAT_BASE_DEG / (100.0 / (double)resolution);
+static void xyz_to_point(const double p[3], garsplus_point_t *out) {
+    out->lat = atan2(p[2], sqrt(p[0] * p[0] + p[1] * p[1])) * (180.0 / GP_PI);
+    out->lon = atan2(p[1], p[0]) * (180.0 / GP_PI);
+}
+
+/* Point at fractions (fi, fj) of the way across a cell, 0..1 each. */
+static void cell_point(garsplus_id_t id, int level, double fi, double fj,
+                       garsplus_point_t *out) {
+    int face;
+    uint32_t i, j;
+    split_id(id, level, &face, &i, &j);
+    double n = ldexp(1.0, level);
+    double p[3];
+    face_st_to_xyz(face, ((double)i + fi) / n * 2.0 - 1.0,
+                         ((double)j + fj) / n * 2.0 - 1.0, p);
+    xyz_to_point(p, out);
 }
 
 /* --- Public API --- */
 
-double garsplus_londen_calc(double lat_deg, double resolution_m) {
-    /*
-     * Rhumb line calculation: given a latitude and a distance (in meters)
-     * traveling due east (bearing = 90), compute the longitude span covered.
-     *
-     * Reference: https://www.movable-type.co.uk/scripts/latlong.html
-     *
-     * With bearing = 90 degrees:
-     *   cos(bearing) = 0  =>  deltaphi = 0  =>  phi2 = lat_rad
-     *   deltapsi = 0  =>  q = cos(lat_rad)  (E-W course simplification)
-     *   sin(bearing) = 1  =>  deltalambda = angDistRad / cos(lat_rad)
-     *
-     * The full formula is kept (rather than the simplification) for numerical
-     * safety near edge cases where floating-point may not yield exact zero.
-     */
-    double bearing_rad = deg_to_rad(90.0);
-    double lon_rad     = deg_to_rad(-180.0);
-    double lat_rad     = deg_to_rad(lat_deg);
-
-    double ang_dist = resolution_m / GARSPLUS_EARTH_RADIUS;
-
-    double deltaphi = ang_dist * cos(bearing_rad);
-    double phi2     = lat_rad + deltaphi;
-
-    /* Clamp if past a pole */
-    if (fabs(phi2) > PI / 2.0) {
-        phi2 = (phi2 > 0) ? PI - phi2 : -PI - phi2;
-    }
-
-    double deltapsi = log(tan(phi2 / 2.0 + PI / 4.0) /
-                          tan(lat_rad / 2.0 + PI / 4.0));
-
-    double q;
-    if (fabs(deltapsi) > 1e-11) {
-        q = deltaphi / deltapsi;
-    } else {
-        q = cos(lat_rad); /* E-W course: deltaphi/deltapsi is indeterminate */
-    }
-
-    double deltalambda = ang_dist * sin(bearing_rad) / q;
-    double result_lon_rad = lon_rad + deltalambda;
-    double result_lon_deg = fmod_positive(rad_to_deg(result_lon_rad) + 540.0, 360.0) - 180.0;
-
-    return fabs(-180.0 - result_lon_deg);
-}
-
-garsplus_err_t garsplus_encode(double lat, double lon, int resolution,
-                               char *out, int out_size) {
-    /* Validate inputs (written so that NaN fails too) */
-    if (!(lat > -90.0 && lat < 90.0))
+garsplus_err_t garsplus_encode(double lat, double lon, int level,
+                               garsplus_id_t *id) {
+    /* Written so that NaN fails too */
+    if (!(lat >= -90.0 && lat <= 90.0))
         return GARSPLUS_ERR_LAT_RANGE;
     if (!(lon >= -180.0 && lon <= 180.0))
         return GARSPLUS_ERR_LON_RANGE;
-    if (resolution < GARSPLUS_RES_MIN || resolution > GARSPLUS_RES_MAX)
-        return GARSPLUS_ERR_RES_RANGE;
-    if (!out || out_size < GARSPLUS_ID_SIZE)
+    if (level < 0 || level > GARSPLUS_MAX_LEVEL)
+        return GARSPLUS_ERR_LEVEL_RANGE;
+    if (!id)
         return GARSPLUS_ERR_BUFFER_OVERFLOW;
 
-    /* Latitude denominator adjusted by resolution */
-    double latden = lat_den(resolution);
+    if (lon == -180.0)
+        lon = 180.0; /* same meridian: give it one cell */
 
-    /* Hemisphere */
-    char hemi;
-    double abs_lat;
-    if (lat >= 0.0) {
-        hemi = 'A';
-        abs_lat = lat;
-    } else {
-        hemi = 'B';
-        abs_lat = -lat;
-    }
-
-    /* Latitude band closest to equator (bottom of cell) */
-    double lat_band = floor(abs_lat / latden) * latden;
-
-    /* Longitude cell width at this latitude band */
-    double londen = garsplus_londen_calc(lat_band, (double)resolution);
-
-    /* Latitude coordinate index */
-    uint32_t latcoord = (uint32_t)floor(abs_lat / latden);
-
-    /* Longitude coordinate index */
-    double starting_lon = 180.0 + lon;
-    uint32_t loncoord = (uint32_t)floor(starting_lon / londen);
-
-    /* Encode latitude as 5 base-24 letters */
-    char lat_letters[5];
-    encode_lat(latcoord, lat_letters);
-
-    /* Assemble the ID: 4-digit res + hemisphere + 5 lat letters + 8-digit lon.
-     * The index is printed as unsigned long: unsigned int is 16 bits on AVR. */
-    snprintf(out, out_size, "%04d%c%c%c%c%c%c%08lu",
-             resolution,
-             hemi,
-             lat_letters[0], lat_letters[1], lat_letters[2],
-             lat_letters[3], lat_letters[4],
-             (unsigned long)loncoord);
-
+    double la = lat * (GP_PI / 180.0), lo = lon * (GP_PI / 180.0);
+    double p[3] = { cos(la) * cos(lo), cos(la) * sin(lo), sin(la) };
+    *id = from_xyz(p, level);
     return GARSPLUS_OK;
 }
 
-garsplus_err_t garsplus_decode(const char *id, garsplus_bbox_t *bbox) {
-    if (!id || !bbox)
+int garsplus_level(garsplus_id_t id) {
+    if (id == 0 || (id >> 61) > 5)
+        return -1;
+    int tz = 0;
+    while (!((id >> tz) & 1))
+        tz++;
+    if ((tz & 1) || tz > 2 * GARSPLUS_MAX_LEVEL)
+        return -1;
+    return GARSPLUS_MAX_LEVEL - tz / 2;
+}
+
+garsplus_err_t garsplus_center(garsplus_id_t id, garsplus_point_t *center) {
+    int level = garsplus_level(id);
+    if (level < 0 || !center)
         return GARSPLUS_ERR_INVALID_ID;
-
-    /* Verify length */
-    if (strlen(id) != GARSPLUS_ID_LEN)
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Parse resolution (first 4 chars, digits only) */
-    int resolution = 0;
-    for (int i = 0; i < 4; i++) {
-        if (id[i] < '0' || id[i] > '9')
-            return GARSPLUS_ERR_INVALID_ID;
-        resolution = resolution * 10 + (id[i] - '0');
-    }
-    if (resolution < GARSPLUS_RES_MIN || resolution > GARSPLUS_RES_MAX)
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Parse hemisphere (char 4) */
-    char hemi = id[4];
-    if (hemi != 'A' && hemi != 'B')
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Parse latitude letters (chars 5-9) */
-    int32_t latcoord = decode_lat_letters(&id[5]);
-    if (latcoord < 0)
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Parse longitude coordinate (chars 10-17) */
-    char lon_str[9] = {0};
-    memcpy(lon_str, &id[10], 8);
-    /* Verify all digits */
-    for (int i = 0; i < 8; i++) {
-        if (lon_str[i] < '0' || lon_str[i] > '9')
-            return GARSPLUS_ERR_INVALID_ID;
-    }
-    uint32_t loncoord = (uint32_t)strtoul(lon_str, NULL, 10);
-
-    /* Compute latitude denominator */
-    double latden = lat_den(resolution);
-
-    /* Reconstruct latitude (absolute value, edge of cell nearest the equator) */
-    double lat_south = (double)latcoord * latden;
-    double lat_north = lat_south + latden;
-
-    /* The encoder never produces a band that starts at or past the pole */
-    if (lat_south >= 90.0)
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Compute longitude cell width at this latitude */
-    double londen = garsplus_londen_calc(lat_south, (double)resolution);
-
-    /* The highest index the encoder produces is the one for lon = 180 */
-    if (loncoord > (uint32_t)floor(360.0 / londen))
-        return GARSPLUS_ERR_INVALID_ID;
-
-    /* Reconstruct longitude (west edge of cell) */
-    double lon_west = (double)loncoord * londen - 180.0;
-    double lon_east = lon_west + londen;
-
-    /* Apply hemisphere */
-    if (hemi == 'B') {
-        double tmp_south = -lat_north;
-        double tmp_north = -lat_south;
-        lat_south = tmp_south;
-        lat_north = tmp_north;
-    }
-
-    bbox->lat_south  = lat_south;
-    bbox->lat_north  = lat_north;
-    bbox->lon_west   = lon_west;
-    bbox->lon_east   = lon_east;
-    bbox->resolution = resolution;
-
+    cell_point(id, level, 0.5, 0.5, center);
     return GARSPLUS_OK;
 }
 
-garsplus_err_t garsplus_neighbors(const char *id, int offset,
-                                  char neighbors[][GARSPLUS_ID_SIZE],
-                                  int max_count, int *actual_count) {
-    if (!id || !neighbors || !actual_count || offset < 0)
+garsplus_err_t garsplus_corners(garsplus_id_t id, garsplus_point_t corners[4]) {
+    int level = garsplus_level(id);
+    if (level < 0 || !corners)
         return GARSPLUS_ERR_INVALID_ID;
+    cell_point(id, level, 0.0, 0.0, &corners[0]);
+    cell_point(id, level, 1.0, 0.0, &corners[1]);
+    cell_point(id, level, 1.0, 1.0, &corners[2]);
+    cell_point(id, level, 0.0, 1.0, &corners[3]);
+    return GARSPLUS_OK;
+}
 
+garsplus_err_t garsplus_parent(garsplus_id_t id, int level,
+                               garsplus_id_t *parent) {
+    int own = garsplus_level(id);
+    if (own < 0 || !parent)
+        return GARSPLUS_ERR_INVALID_ID;
+    if (level < 0 || level > own)
+        return GARSPLUS_ERR_LEVEL_RANGE;
+    uint64_t m = marker(level);
+    *parent = (id & ~(2 * m - 1)) | m;
+    return GARSPLUS_OK;
+}
+
+/*
+ * Cell (ni, nj) of `face` where exactly one coordinate lies up to n cells
+ * outside the face: find it on the face across that edge. The grids of two
+ * faces meet exactly along their shared edge, and the coordinate along the
+ * edge carries over unchanged (see the projection at the top of the file).
+ */
+static garsplus_id_t across_edge(int face, int64_t ni, int64_t nj, int64_t n, int level) {
+    int a = face % 3;
+    int positive = face < 3;
+    int crosses_s = (ni < 0 || ni >= n);
+    int64_t out = crosses_s ? ni : nj;   /* the coordinate that left the face */
+    int64_t along = crosses_s ? nj : ni; /* the one that stays on it */
+    int64_t k = (out < 0) ? -out : out - n + 1;     /* cells past the edge, 1.. */
+    int64_t inward = positive ? n - k : k - 1;      /* row on the next face */
+    int next = (a + (crosses_s ? 1 : 2)) % 3 + (out < 0 ? 3 : 0);
+    if (crosses_s)
+        return make_id(next, (uint32_t)along, (uint32_t)inward, level);
+    return make_id(next, (uint32_t)inward, (uint32_t)along, level);
+}
+
+garsplus_err_t garsplus_neighbors(garsplus_id_t id, int offset,
+                                  garsplus_id_t *out, int max_count,
+                                  int *actual_count) {
+    int level = garsplus_level(id);
+    if (level < 0 || !out || !actual_count || offset < 0 ||
+        (int64_t)offset >= ((int64_t)1 << level))
+        return GARSPLUS_ERR_INVALID_ID;
     *actual_count = 0;
 
-    /* Decode the center cell (this also validates the ID) */
-    garsplus_bbox_t center;
-    garsplus_err_t err = garsplus_decode(id, &center);
-    if (err != GARSPLUS_OK)
-        return err;
-
-    int resolution = center.resolution;
-    double latden = lat_den(resolution);
-
-    /*
-     * Number the latitude bands with one signed row index across both
-     * hemispheres: row r spans [r * latden, (r + 1) * latden). Northern band k
-     * is row k and southern band k is row -(k + 1), so rows -1 and 0 meet at
-     * the equator.
-     */
-    int32_t band = decode_lat_letters(&id[5]);
-    int32_t center_row = (id[4] == 'A') ? band : -band - 1;
-
-    /* Longitude of the center cell's middle, used to line up each row */
-    double center_lon = (center.lon_west + center.lon_east) / 2.0;
+    int face;
+    uint32_t i, j;
+    split_id(id, level, &face, &i, &j);
+    int64_t n = (int64_t)1 << level;
 
     int count = 0;
-    for (int32_t row = center_row - offset; row <= center_row + offset; row++) {
-        /* Sample at the middle of the band so rounding cannot pick the wrong one */
-        double lat = ((double)row + 0.5) * latden;
-        if (lat <= -90.0 || lat >= 90.0)
-            continue; /* past a pole */
-
-        uint32_t row_band = (row >= 0) ? (uint32_t)row : (uint32_t)(-row - 1);
-        double londen = garsplus_londen_calc((double)row_band * latden,
-                                             (double)resolution);
-        int32_t center_col = (int32_t)floor((center_lon + 180.0) / londen);
-        int32_t max_col = (int32_t)floor(360.0 / londen);
-
-        for (int32_t col = center_col - offset; col <= center_col + offset; col++) {
-            if (col < 0 || col > max_col)
-                continue; /* past the antimeridian */
-
-            double lon = ((double)col + 0.5) * londen - 180.0;
-            if (lon > 180.0)
-                lon = 180.0; /* the last cell in a row extends past 180 */
+    for (int64_t nj = (int64_t)j - offset; nj <= (int64_t)j + offset; nj++) {
+        for (int64_t ni = (int64_t)i - offset; ni <= (int64_t)i + offset; ni++) {
+            int i_in = (ni >= 0 && ni < n), j_in = (nj >= 0 && nj < n);
+            if (!i_in && !j_in)
+                continue; /* past a corner of the face: a cube corner, no cell */
 
             if (count >= max_count) {
                 *actual_count = count;
                 return GARSPLUS_ERR_BUFFER_OVERFLOW;
             }
-
-            if (garsplus_encode(lat, lon, resolution,
-                                neighbors[count], GARSPLUS_ID_SIZE) == GARSPLUS_OK)
-                count++;
+            out[count++] = (i_in && j_in)
+                ? make_id(face, (uint32_t)ni, (uint32_t)nj, level)
+                : across_edge(face, ni, nj, n, level);
         }
     }
-
     *actual_count = count;
+    return GARSPLUS_OK;
+}
+
+double garsplus_cell_size_m(int level) {
+    if (level < 0 || level > GARSPLUS_MAX_LEVEL)
+        return 0.0;
+    /* Square root of the average cell area: 4 pi R^2 / (6 * 4^level) */
+    return ldexp(EARTH_RADIUS_M * sqrt(2.0 * GP_PI / 3.0), -level);
+}
+
+/* --- Compact forms --- */
+
+/* Bits a level's compact form carries: face, 2 per level, marker. */
+static int form_bits(int level) {
+    return 2 * level + 4;
+}
+
+garsplus_err_t garsplus_to_bytes(garsplus_id_t id, uint8_t *out, int size,
+                                 int *len) {
+    int level = garsplus_level(id);
+    if (level < 0 || !len)
+        return GARSPLUS_ERR_INVALID_ID;
+    int n = (form_bits(level) + 7) / 8;
+    if (!out || size < n)
+        return GARSPLUS_ERR_BUFFER_OVERFLOW;
+    for (int k = 0; k < n; k++)
+        out[k] = (uint8_t)(id >> (56 - 8 * k));
+    *len = n;
+    return GARSPLUS_OK;
+}
+
+garsplus_err_t garsplus_from_bytes(const uint8_t *in, int len,
+                                   garsplus_id_t *id) {
+    if (!in || !id || len < 1 || len > GARSPLUS_MAX_BYTES)
+        return GARSPLUS_ERR_INVALID_ID;
+    garsplus_id_t v = 0;
+    for (int k = 0; k < len; k++)
+        v |= (uint64_t)in[k] << (56 - 8 * k);
+    int level = garsplus_level(v);
+    if (level < 0 || (form_bits(level) + 7) / 8 != len)
+        return GARSPLUS_ERR_INVALID_ID;
+    *id = v;
+    return GARSPLUS_OK;
+}
+
+garsplus_err_t garsplus_to_text(garsplus_id_t id, char *out, int size) {
+    int level = garsplus_level(id);
+    if (level < 0)
+        return GARSPLUS_ERR_INVALID_ID;
+    int n = (form_bits(level) + 4) / 5;
+    if (!out || size < n + 1)
+        return GARSPLUS_ERR_BUFFER_OVERFLOW;
+    for (int k = 0; k < n; k++) {
+        int shift = 59 - 5 * k; /* the last character can run past bit 0 */
+        uint64_t v = (shift >= 0) ? (id >> shift) : (id << -shift);
+        out[k] = BASE32[v & 31];
+    }
+    out[n] = '\0';
+    return GARSPLUS_OK;
+}
+
+garsplus_err_t garsplus_from_text(const char *text, garsplus_id_t *id) {
+    if (!text || !id)
+        return GARSPLUS_ERR_INVALID_ID;
+    int n = (int)strlen(text);
+    if (n < 1 || n > GARSPLUS_TEXT_SIZE - 1)
+        return GARSPLUS_ERR_INVALID_ID;
+
+    garsplus_id_t v = 0;
+    for (int k = 0; k < n; k++) {
+        char c = text[k];
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 'a' + 'A');
+        const char *hit = strchr(BASE32, c);
+        if (!c || !hit)
+            return GARSPLUS_ERR_INVALID_ID;
+        uint64_t d = (uint64_t)(hit - BASE32);
+        int shift = 59 - 5 * k;
+        if (shift >= 0) {
+            v |= d << shift;
+        } else {
+            if (d & ((1u << -shift) - 1))
+                return GARSPLUS_ERR_INVALID_ID; /* bits past the end of the ID */
+            v |= d >> -shift;
+        }
+    }
+    int level = garsplus_level(v);
+    if (level < 0 || (form_bits(level) + 4) / 5 != n)
+        return GARSPLUS_ERR_INVALID_ID;
+    *id = v;
     return GARSPLUS_OK;
 }
