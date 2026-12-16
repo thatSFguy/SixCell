@@ -1,16 +1,22 @@
-# Host test for GARSplus. Run `make` in this directory.
+# Host test for SixCell. Run `make` in this directory.
 CXX      ?= c++
 CXXFLAGS ?= -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all
 SRC_DIR  := ../../src
 
-garsplus_test: garsplus_test.cpp $(SRC_DIR)/GARSplus.cpp $(SRC_DIR)/GARSplus.h
-	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) garsplus_test.cpp $(SRC_DIR)/GARSplus.cpp -o $@ -lm
+sixcell_test: sixcell_test.cpp $(SRC_DIR)/SixCell.cpp $(SRC_DIR)/SixCell.h
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) sixcell_test.cpp $(SRC_DIR)/SixCell.cpp -o $@ -lm
 
-.PHONY: test clean
-test: garsplus_test
-	./garsplus_test
+.PHONY: test s2check clean
+test: sixcell_test
+	./sixcell_test
+
+# Also compare with Google's S2 library: needs `pip install s2geometry`
+PYTHON ?= python3
+s2check: sixcell_test
+	$(PYTHON) s2_reference.py > s2_reference.txt
+	./sixcell_test s2_reference.txt
 
 clean:
-	rm -f garsplus_test
+	rm -f sixcell_test s2_reference.txt
 
 .DEFAULT_GOAL := test
