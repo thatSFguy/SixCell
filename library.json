@@ -2,6 +2,7 @@
   "name": "SixCell",
   "version": "1.0.0",
   "description": "S2 cell IDs for microcontrollers: the same 64-bit IDs as Google's S2 library, with compact byte and text forms and integer neighbor lookup",
+  "homepage": "https://thatsfguy.github.io/SixCell/",
   "keywords": "s2, s2geometry, geospatial, grid, cell, geolocation, gps, lora, embedded",
   "repository": {
     "type": "git",

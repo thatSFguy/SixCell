@@ -1,0 +1,33 @@
+# SixCell
+
+> SixCell is a small C library that gives microcontrollers (ESP32, nRF52, RP2040, other Arduino and PlatformIO boards) the same 64-bit cell IDs as Google's S2 geometry library. It adds compact byte and text forms for radio links such as LoRa, nested cells, and integer neighbor lookup. MIT licence, no dependencies, no allocation, about 3.5 KB of code on an ARM Cortex-M4.
+
+Key facts:
+
+- A SixCell ID is an S2 cell ID: the same uint64 for the same position and level (S2's face axes, quadratic projection and Hilbert order). Verified against Google's official s2geometry library at 179,033 positions, cells and neighbor blocks.
+- Levels 0 to 30; each halves the cell edge. Average edge: level 13 = 1.13 km, 17 = 70 m, 20 = 8.8 m, 22 = 2.2 m, 30 = 8.6 mm.
+- Byte form: the top ceil((2 × level + 4) / 8) bytes of the ID, big-endian (6 bytes at level 22). Pad with zero bytes to 8 to get the S2 cell ID back.
+- Text form: ceil((2 × level + 4) / 5) Crockford base32 characters (10 at level 22). S2 tokens (hex without trailing zeros) are also accepted by the explorer.
+- API (C, header SixCell.h): sixcell_encode, sixcell_level, sixcell_center, sixcell_corners, sixcell_parent, sixcell_neighbors, sixcell_cell_size_m, sixcell_to_bytes, sixcell_from_bytes, sixcell_to_text, sixcell_from_text. Every function returns sixcell_err_t except sixcell_level and sixcell_cell_size_m.
+- Install with PlatformIO: lib_deps = https://github.com/thatSFguy/SixCell.git#v1.0.0
+- To test whether two positions are close, compare one cell with the 3 × 3 block from sixcell_neighbors(id, 1, ...) around the other; two close positions can straddle a cell edge.
+- In BigQuery, S2_CELLIDFROMPOINT(ST_GEOGPOINT(lon, lat), level) gives the same cell; BigQuery shows IDs on faces 4 and 5 as negative signed integers.
+- SixCell replaces an earlier library called GARSplus; the IDs differ.
+- SixCell is an independent project, not affiliated with Google.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/thatSFguy/SixCell/main/README.md): overview, example, levels, installing, using IDs with S2 tools
+- [Design notes](https://raw.githubusercontent.com/thatSFguy/SixCell/main/docs/DESIGN.md): the grid, ID layout, compact forms, neighbors, precision across platforms, code size, testing
+- [API header](https://raw.githubusercontent.com/thatSFguy/SixCell/main/src/SixCell.h): every function with its documentation
+
+## Examples
+
+- [basic_encode.ino](https://raw.githubusercontent.com/thatSFguy/SixCell/main/examples/basic_encode/basic_encode.ino): every function, and a self-check against IDs from S2
+- [same_box.ino](https://raw.githubusercontent.com/thatSFguy/SixCell/main/examples/same_box/same_box.ino): a proximity alert that catches positions on either side of a cell edge
+
+## Optional
+
+- [Cell explorer](https://thatsfguy.github.io/SixCell/): encode, decode and draw cells on a map in the browser
+- [Source repository](https://github.com/thatSFguy/SixCell)
+- [S2 cell hierarchy](https://s2geometry.io/devguide/s2cell_hierarchy): the S2 documentation this format follows

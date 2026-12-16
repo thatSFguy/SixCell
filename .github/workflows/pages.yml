@@ -1,0 +1,49 @@
+# Publishes the cell explorer (extras/viewer) to GitHub Pages:
+# https://thatsfguy.github.io/SixCell/
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - extras/viewer/**
+      - docs/id-layout.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cd extras/viewer
+          cp index.html sixcell.js favicon.svg og.png robots.txt sitemap.xml llms.txt ../../site/
+          cp ../../docs/id-layout.svg ../../site/
+          # Coastlines (Natural Earth via world-atlas, ISC licence), served
+          # from the site so the map does not depend on a CDN at runtime
+          curl -fsSL https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-50m.json -o ../../site/land-50m.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
