@@ -2,6 +2,8 @@
 
 S2 cell IDs for microcontrollers.
 
+**[Try the cell explorer →](https://thatsfguy.github.io/SixCell/)** Encode a position, decode an ID, and see any cell, its parents and its neighbors on a map.
+
 SixCell turns a latitude and longitude into a cell ID: the same 64-bit number [Google's S2 library](https://s2geometry.io/) gives that cell. It's a small C library with no dependencies and no allocation, so it runs on an ESP32, nRF52 or RP2040. Its IDs can be read by any S2 tool, from BigQuery to Python.
 
 - **Same IDs as S2.** The test suite checks it against Google's own S2 library at 179,033 positions, cells and neighbor blocks.
@@ -66,7 +68,7 @@ In BigQuery, `S2_CELLIDFROMPOINT(ST_GEOGPOINT(lon, lat), 22)` gives the same cel
 
 ## Explorer
 
-[`extras/viewer/index.html`](extras/viewer/index.html) is a map page that shows every function: encode a point, decode an ID in any form (text, hex, bytes, an S2 token or a decimal S2 cell ID), and see the cell, its parents and its neighbors. Serve the folder with any web server, for example `python3 -m http.server`, and open it.
+The [cell explorer](https://thatsfguy.github.io/SixCell/) is a map page that shows every function: encode a point, decode an ID in any form (text, hex, bytes, an S2 token or a decimal S2 cell ID), and see the cell, its parents and its neighbors. Its source is in [`extras/viewer`](extras/viewer); to run it locally, serve that folder with any web server, for example `python3 -m http.server`, and open it.
 
 ## Testing
 

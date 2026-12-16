@@ -3,7 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SixCell cell explorer</title>
+<title>SixCell: S2 cell IDs for microcontrollers · Cell explorer</title>
+<meta name="description" content="SixCell is a small C library that gives microcontrollers the same 64-bit cell IDs as Google's S2: compact byte and text forms for LoRa and other radio links, nested cells and integer neighbor lookup. Explore any cell on the map: encode a position, decode an ID, see its parents and neighbors.">
+<link rel="canonical" href="https://thatsfguy.github.io/SixCell/">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#4fb3e8">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SixCell">
+<meta property="og:title" content="SixCell: S2 cell IDs for microcontrollers">
+<meta property="og:description" content="The same 64-bit cell IDs as Google's S2, in a small C library for ESP32, nRF52 and RP2040. Explore any cell on the map.">
+<meta property="og:url" content="https://thatsfguy.github.io/SixCell/">
+<meta property="og:image" content="https://thatsfguy.github.io/SixCell/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SixCell: S2 cell IDs for microcontrollers, with a cell and its neighbors drawn on a map">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SixCell: S2 cell IDs for microcontrollers">
+<meta name="twitter:description" content="The same 64-bit cell IDs as Google's S2, in a small C library for ESP32, nRF52 and RP2040.">
+<meta name="twitter:image" content="https://thatsfguy.github.io/SixCell/og.png">
+<script type="application/ld+json">
+[
+ {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "SixCell cell explorer",
+  "url": "https://thatsfguy.github.io/SixCell/",
+  "description": "SixCell is a small C library that gives microcontrollers the same 64-bit cell IDs as Google's S2: compact byte and text forms for LoRa and other radio links, nested cells and integer neighbor lookup. Explore any cell on the map: encode a position, decode an ID, see its parents and neighbors.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Any (web browser)",
+  "offers": {
+   "@type": "Offer",
+   "price": "0",
+   "priceCurrency": "USD"
+  },
+  "isAccessibleForFree": true,
+  "image": "https://thatsfguy.github.io/SixCell/og.png"
+ },
+ {
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "SixCell",
+  "description": "S2 cell IDs for microcontrollers: the same 64-bit cell IDs as Google's S2 library, in a small C library with compact byte and text forms.",
+  "codeRepository": "https://github.com/thatSFguy/SixCell",
+  "programmingLanguage": [
+   "C",
+   "C++"
+  ],
+  "license": "https://opensource.org/licenses/MIT",
+  "version": "1.0.0",
+  "author": {
+   "@type": "Person",
+   "name": "thatSFguy",
+   "url": "https://github.com/thatSFguy"
+  },
+  "keywords": "S2 geometry, S2 cell ID, geospatial index, geohash alternative, microcontroller, ESP32, LoRa, Arduino, PlatformIO"
+ },
+ {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+   {
+    "@type": "Question",
+    "name": "Are SixCell IDs really the same as S2 cell IDs?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "Yes. Every ID equals the one Google's S2 library gives the same position and level. The test suite checks this against Google's official s2geometry library at 179,033 positions, cells and neighbor blocks, including face edges, cube corners, the poles and the antimeridian."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "Which level should I use?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "Pick the level whose average cell edge is close to the precision you need: level 22 is about 2.2 m, level 17 about 70 m, level 13 about 1.1 km. Each level halves the edge of the one above."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "How many bytes does a position take?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "The byte form carries only the bits a level needs, 2 × level + 4 of them, rounded up to whole bytes: 6 bytes at level 22 (2.2 m), 5 bytes at level 17 (70 m), 8 bytes at level 30 (under 1 cm). Padding it with zero bytes to 8 gives the full S2 cell ID back."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "How is this different from a geohash?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "Geohash cells stretch toward the poles and neighboring cells can have very different codes. S2 cells, and so SixCell cells, keep a similar size and shape everywhere on Earth, and all the cells inside a cell form one contiguous range of IDs."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "Why not use Google's S2 library directly?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "S2 is a large C++ library written for servers. SixCell is about 3.5 KB of code in plain C with no dependencies and no allocation, so it fits on an ESP32, nRF52 or RP2040, and adds compact byte and text forms for radio links."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "Why do two positions a metre apart get different cells?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "Every grid has edges, and two close positions can fall on either side of one. To check whether two positions are close, compare one cell with the 3 × 3 block of cells around the other, which sixcell_neighbors gives with integer math only."
+    }
+   },
+   {
+    "@type": "Question",
+    "name": "Why do longitudes −180 and 180 give different cells?",
+    "acceptedAnswer": {
+     "@type": "Answer",
+     "text": "They lie exactly on a cell edge, and S2 assigns them to the cells on either side. SixCell does the same so that its IDs always match S2's."
+    }
+   }
+  ]
+ }
+]
+</script>
 <meta name="claude:search" content="An interactive explorer for SixCell, S2-compatible cell IDs for microcontrollers. Pick a point on a world map or type coordinates to encode it at any of 31 levels, or paste an ID as text, hex, bytes, an S2 token or a decimal S2 cell ID to decode it, and see the cell drawn on the map with its parent cells and neighbors. Shows every form of the ID and checks whether one cell contains another, like a geohash or S2 cell viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap">
@@ -61,14 +180,40 @@ summary{cursor:pointer;font-family:Outfit,Inter,sans-serif;font-weight:600;font-
 .leaflet-container{font:inherit}
 .leaflet-tooltip{font:12px ui-monospace,Menlo,monospace}
 footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px 24px;flex-wrap:wrap}
+nav{display:flex;gap:4px 18px;flex-wrap:wrap;font-size:15px}
+nav a,.about a{color:inherit;text-underline-offset:3px}
+nav a{font-weight:600}
+.about{border-top:1px solid var(--line);padding:clamp(28px,5vw,56px) clamp(16px,3vw,32px) 24px}
+.about>div{max-width:880px;margin:0 auto}
+.about section{padding:0;border:0;margin:0 0 clamp(32px,5vw,48px)}
+.about h2{font-size:clamp(22px,3vw,28px);margin:0 0 12px;scroll-margin-top:16px}
+.about h3{font:600 17px/1.4 Inter,system-ui,sans-serif;margin:20px 0 6px}
+.about p,.about li{max-width:72ch}
+.about p{margin:0 0 12px}
+.about ul,.about ol{padding-left:1.3em;margin:0 0 12px}
+.about li{margin-bottom:6px}
+.about table{font-size:15px;max-width:560px}
+.about figure{margin:16px 0}
+.about figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+.about figcaption{font-size:14px;color:var(--quiet);margin-top:6px}
+pre{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;margin:0 0 12px}
+pre code{font-size:14px;overflow-wrap:normal;white-space:pre}
+.faq details{border-bottom:1px solid var(--line);padding:10px 0}
+.faq summary{font:600 16px/1.5 Inter,system-ui,sans-serif}
+.faq details p{margin:8px 0 4px}
+.sitefoot{max-width:880px;margin:0 auto;padding:16px 0 32px;border-top:1px solid var(--line);font-size:14px;color:var(--quiet)}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr);height:auto}.mapwrap{order:-1;height:58vh}#panel{border-right:0;overflow:visible}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto;transition:none!important}}
 </style>
 </head>
 <body>
 <header>
-  <h1>SixCell cell explorer</h1>
-  <p>Click the map or type a position to encode it, or paste an ID to decode it. The cell, its parents and its neighbors are drawn on the map.</p>
+  <div class="top">
+    <h1>SixCell cell explorer</h1>
+    <nav aria-label="Page"><a href="#about">About SixCell</a><a href="#install">Install</a><a href="#faq">FAQ</a><a href="https://github.com/thatSFguy/SixCell">GitHub</a></nav>
+  </div>
+  <p>S2 cell IDs for microcontrollers. Click the map or type a position to encode it, or paste an ID to decode it. The cell, its parents and its neighbors are drawn on the map.</p>
 </header>
 <main>
   <div id="panel">
@@ -159,6 +304,109 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
     </div>
   </div>
 </main>
+
+<article class="about" id="about">
+  <div>
+    <section>
+      <h2>What SixCell is</h2>
+      <p>SixCell is a small C library that turns a latitude and longitude into a cell ID: the same 64-bit number <a href="https://s2geometry.io/">Google's S2 library</a> gives that cell. It has no dependencies and allocates no memory, so it runs on an ESP32, nRF52 or RP2040, and the IDs it makes can be read by any S2 tool, from BigQuery to Python.</p>
+      <ul>
+        <li><strong>Same IDs as S2.</strong> Checked against Google's own library at 179,033 positions, cells and neighbor blocks.</li>
+        <li><strong>Small on the air.</strong> A 2.2 m cell takes 6 bytes; a 70 m cell 5 bytes. Useful for LoRa and other slow radio links.</li>
+        <li><strong>Nested.</strong> Every cell lies inside one cell of each coarser level, and all the cells inside a cell form one contiguous range of IDs.</li>
+        <li><strong>Integer neighbors.</strong> The block of cells around a cell, across cube edges, without floating point.</li>
+        <li><strong>Small.</strong> About 3.5 KB of code on an ARM Cortex-M4.</li>
+      </ul>
+      <p>Typical uses: proximity alerts on a device ("is anyone in the same cell as me?"), sending positions over a radio in as few bytes as possible, and storing locations so a server can query them by area.</p>
+    </section>
+
+    <section>
+      <h2>Using the explorer</h2>
+      <ol>
+        <li><strong>Encode:</strong> click the map, or type a latitude and longitude, and choose a level. The cell is drawn in orange.</li>
+        <li><strong>Decode:</strong> paste an ID as text (<code>G22RD434HC</code>), hex, bytes, an S2 token (<code>80858690648b</code>) or a decimal S2 cell ID. BigQuery's negative IDs work too.</li>
+        <li><strong>Parents and neighbors:</strong> the dashed outlines are the coarser cells that contain this one; the grid around it is its 3 × 3 block, or larger. Select any of them to move to it.</li>
+        <li><strong>Containment:</strong> paste a second ID to see whether one cell contains the other, and the range of IDs inside the cell.</li>
+        <li><strong>Cube faces:</strong> turn them on to see the six faces of the cube the grid is built on.</li>
+      </ol>
+      <p>Everything runs in your browser, using a JavaScript copy of the library that is tested against the C code.</p>
+    </section>
+
+    <section>
+      <h2>How the cell IDs work</h2>
+      <p>The globe is projected onto the six faces of a cube. Each face is split into 2 × 2 cells, each of those again into 2 × 2, and so on down to level 30. A cell ID records that path: three bits for the face, two bits for each level's quadrant, then a single 1 bit that marks where the ID ends. Quadrants are numbered along a Hilbert curve, as in S2, so consecutive IDs are always neighboring cells.</p>
+      <figure>
+        <img src="id-layout.svg" onerror="this.onerror=null;this.src='../../docs/id-layout.svg'" width="760" height="292" alt="Diagram: the six cube faces unfolded; face 1 split into four quadrants, one of them split again; and the bits of the resulting ID: face 001, level 1 quadrant 10, level 2 quadrant 11, the level marker 1, then zeros.">
+        <figcaption>A level 2 cell on face 1, and the bits of its ID.</figcaption>
+      </figure>
+      <h3>Cell sizes</h3>
+      <p>Each level halves the edge of the one above. Cell areas vary around the globe by up to about 2.1×, exactly as in S2.</p>
+      <table>
+        <thead><tr><th>Level</th><th>Average edge</th><th>Bytes</th><th>Text characters</th></tr></thead>
+        <tbody>
+          <tr><td>10</td><td>9.0 km</td><td>3</td><td>5</td></tr>
+          <tr><td>13</td><td>1.13 km</td><td>4</td><td>6</td></tr>
+          <tr><td>15</td><td>281 m</td><td>5</td><td>7</td></tr>
+          <tr><td>17</td><td>70 m</td><td>5</td><td>8</td></tr>
+          <tr><td>20</td><td>8.8 m</td><td>6</td><td>9</td></tr>
+          <tr><td>22</td><td>2.2 m</td><td>6</td><td>10</td></tr>
+          <tr><td>26</td><td>14 cm</td><td>7</td><td>12</td></tr>
+          <tr><td>30</td><td>8.6 mm</td><td>8</td><td>13</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2 id="install">Install and use</h2>
+      <p><strong>PlatformIO:</strong> add the repository to <code>lib_deps</code>.</p>
+      <pre><code>lib_deps = https://github.com/thatSFguy/SixCell.git#v1.0.0</code></pre>
+      <p><strong>Arduino IDE:</strong> download the ZIP from the <a href="https://github.com/thatSFguy/SixCell/releases/latest">latest release</a> and use Sketch → Include Library → Add .ZIP Library. <strong>Anything else:</strong> copy <code>src/SixCell.h</code> and <code>src/SixCell.cpp</code> into your project.</p>
+      <pre><code>#include &lt;SixCell.h&gt;
+
+sixcell_id_t id;
+sixcell_encode(37.8199, -122.4783, 22, &amp;id);   // level 22: cells of about 2.2 m
+
+uint8_t bytes[SIXCELL_MAX_BYTES];
+int len;
+sixcell_to_bytes(id, bytes, sizeof bytes, &amp;len);  // 6 bytes, for a radio packet
+
+char text[SIXCELL_TEXT_SIZE];
+sixcell_to_text(id, text, sizeof text);           // "G22RD434HC", for a log or screen</code></pre>
+      <p>The library has 11 functions: encode, level, center, corners, parent, neighbors, cell size, and reading and writing the byte and text forms. The <a href="https://github.com/thatSFguy/SixCell/tree/main/examples">examples</a> show each one, plus a proximity alert that also catches positions on either side of a cell edge.</p>
+
+      <h3>On the server side</h3>
+      <p>A SixCell ID is an S2 cell ID. To turn the byte form back into one, pad it with zero bytes to 8 bytes, big-endian:</p>
+      <pre><code>import s2geometry as s2   # or s2sphere, s2cell
+
+cell_id = int.from_bytes(packet_bytes.ljust(8, b"\0"), "big")
+cell = s2.S2CellId(cell_id)
+print(cell.level(), cell.ToToken(), cell.ToLatLng())</code></pre>
+      <p>In BigQuery, <code>S2_CELLIDFROMPOINT(ST_GEOGPOINT(lon, lat), 22)</code> gives the same cell. BigQuery stores IDs as signed 64-bit integers, so cells on faces 4 and 5 appear as negative numbers; the bits are the same.</p>
+    </section>
+
+    <section class="faq">
+      <h2 id="faq">Questions</h2>
+      <details><summary>Are SixCell IDs really the same as S2 cell IDs?</summary><p>Yes. Every ID equals the one Google&#x27;s S2 library gives the same position and level. The test suite checks this against Google&#x27;s official s2geometry library at 179,033 positions, cells and neighbor blocks, including face edges, cube corners, the poles and the antimeridian.</p></details>
+      <details><summary>Which level should I use?</summary><p>Pick the level whose average cell edge is close to the precision you need: level 22 is about 2.2 m, level 17 about 70 m, level 13 about 1.1 km. Each level halves the edge of the one above.</p></details>
+      <details><summary>How many bytes does a position take?</summary><p>The byte form carries only the bits a level needs, 2 × level + 4 of them, rounded up to whole bytes: 6 bytes at level 22 (2.2 m), 5 bytes at level 17 (70 m), 8 bytes at level 30 (under 1 cm). Padding it with zero bytes to 8 gives the full S2 cell ID back.</p></details>
+      <details><summary>How is this different from a geohash?</summary><p>Geohash cells stretch toward the poles and neighboring cells can have very different codes. S2 cells, and so SixCell cells, keep a similar size and shape everywhere on Earth, and all the cells inside a cell form one contiguous range of IDs.</p></details>
+      <details><summary>Why not use Google&#x27;s S2 library directly?</summary><p>S2 is a large C++ library written for servers. SixCell is about 3.5 KB of code in plain C with no dependencies and no allocation, so it fits on an ESP32, nRF52 or RP2040, and adds compact byte and text forms for radio links.</p></details>
+      <details><summary>Why do two positions a metre apart get different cells?</summary><p>Every grid has edges, and two close positions can fall on either side of one. To check whether two positions are close, compare one cell with the 3 × 3 block of cells around the other, which sixcell_neighbors gives with integer math only.</p></details>
+      <details><summary>Why do longitudes −180 and 180 give different cells?</summary><p>They lie exactly on a cell edge, and S2 assigns them to the cells on either side. SixCell does the same so that its IDs always match S2&#x27;s.</p></details>
+    </section>
+
+    <section>
+      <h2>More</h2>
+      <ul>
+        <li><a href="https://github.com/thatSFguy/SixCell">Source code on GitHub</a>, MIT licence</li>
+        <li><a href="https://github.com/thatSFguy/SixCell/blob/main/docs/DESIGN.md">Design notes</a>: the grid, the ID layout, compact forms, neighbors, precision and code size</li>
+        <li><a href="https://github.com/thatSFguy/SixCell/releases/latest">Latest release</a></li>
+        <li><a href="https://s2geometry.io/devguide/s2cell_hierarchy">S2 cell hierarchy</a>, from the S2 documentation</li>
+      </ul>
+    </section>
+  </div>
+  <footer class="sitefoot">SixCell is an independent project and is not affiliated with Google. Coastlines from Natural Earth, via world-atlas (ISC licence).</footer>
+</article>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
