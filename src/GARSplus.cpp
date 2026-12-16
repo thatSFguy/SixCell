@@ -91,6 +91,13 @@ static int32_t decode_lat_letters(const char letters[5]) {
     return result;
 }
 
+/**
+ * Latitude band height in degrees for a resolution.
+ */
+static double lat_den(int resolution) {
+    return GARSPLUS_LAT_BASE_DEG / (100.0 / (double)resolution);
+}
+
 /* --- Public API --- */
 
 double garsplus_londen_calc(double lat_deg, double resolution_m) {
@@ -141,18 +148,18 @@ double garsplus_londen_calc(double lat_deg, double resolution_m) {
 
 garsplus_err_t garsplus_encode(double lat, double lon, int resolution,
                                char *out, int out_size) {
-    /* Validate inputs */
-    if (lat >= 90.0 || lat <= -90.0)
+    /* Validate inputs (written so that NaN fails too) */
+    if (!(lat > -90.0 && lat < 90.0))
         return GARSPLUS_ERR_LAT_RANGE;
-    if (lon > 180.0 || lon < -180.0)
+    if (!(lon >= -180.0 && lon <= 180.0))
         return GARSPLUS_ERR_LON_RANGE;
     if (resolution < GARSPLUS_RES_MIN || resolution > GARSPLUS_RES_MAX)
         return GARSPLUS_ERR_RES_RANGE;
-    if (out_size < GARSPLUS_ID_SIZE)
+    if (!out || out_size < GARSPLUS_ID_SIZE)
         return GARSPLUS_ERR_BUFFER_OVERFLOW;
 
     /* Latitude denominator adjusted by resolution */
-    double latden = GARSPLUS_LAT_BASE_DEG / (100.0 / (double)resolution);
+    double latden = lat_den(resolution);
 
     /* Hemisphere */
     char hemi;
@@ -182,13 +189,14 @@ garsplus_err_t garsplus_encode(double lat, double lon, int resolution,
     char lat_letters[5];
     encode_lat(latcoord, lat_letters);
 
-    /* Assemble the ID: 4-digit res + hemisphere + 5 lat letters + 8-digit lon */
-    snprintf(out, out_size, "%04d%c%c%c%c%c%c%08u",
+    /* Assemble the ID: 4-digit res + hemisphere + 5 lat letters + 8-digit lon.
+     * The index is printed as unsigned long: unsigned int is 16 bits on AVR. */
+    snprintf(out, out_size, "%04d%c%c%c%c%c%c%08lu",
              resolution,
              hemi,
              lat_letters[0], lat_letters[1], lat_letters[2],
              lat_letters[3], lat_letters[4],
-             (unsigned int)loncoord);
+             (unsigned long)loncoord);
 
     return GARSPLUS_OK;
 }
@@ -201,10 +209,13 @@ garsplus_err_t garsplus_decode(const char *id, garsplus_bbox_t *bbox) {
     if (strlen(id) != GARSPLUS_ID_LEN)
         return GARSPLUS_ERR_INVALID_ID;
 
-    /* Parse resolution (first 4 chars) */
-    char res_str[5] = {0};
-    memcpy(res_str, id, 4);
-    int resolution = atoi(res_str);
+    /* Parse resolution (first 4 chars, digits only) */
+    int resolution = 0;
+    for (int i = 0; i < 4; i++) {
+        if (id[i] < '0' || id[i] > '9')
+            return GARSPLUS_ERR_INVALID_ID;
+        resolution = resolution * 10 + (id[i] - '0');
+    }
     if (resolution < GARSPLUS_RES_MIN || resolution > GARSPLUS_RES_MAX)
         return GARSPLUS_ERR_INVALID_ID;
 
@@ -229,14 +240,22 @@ garsplus_err_t garsplus_decode(const char *id, garsplus_bbox_t *bbox) {
     uint32_t loncoord = (uint32_t)strtoul(lon_str, NULL, 10);
 
     /* Compute latitude denominator */
-    double latden = GARSPLUS_LAT_BASE_DEG / (100.0 / (double)resolution);
+    double latden = lat_den(resolution);
 
-    /* Reconstruct latitude (absolute value, south edge of cell) */
+    /* Reconstruct latitude (absolute value, edge of cell nearest the equator) */
     double lat_south = (double)latcoord * latden;
     double lat_north = lat_south + latden;
 
+    /* The encoder never produces a band that starts at or past the pole */
+    if (lat_south >= 90.0)
+        return GARSPLUS_ERR_INVALID_ID;
+
     /* Compute longitude cell width at this latitude */
     double londen = garsplus_londen_calc(lat_south, (double)resolution);
+
+    /* The highest index the encoder produces is the one for lon = 180 */
+    if (loncoord > (uint32_t)floor(360.0 / londen))
+        return GARSPLUS_ERR_INVALID_ID;
 
     /* Reconstruct longitude (west edge of cell) */
     double lon_west = (double)loncoord * londen - 180.0;
@@ -267,51 +286,56 @@ garsplus_err_t garsplus_neighbors(const char *id, int offset,
 
     *actual_count = 0;
 
-    /* Decode the center cell */
+    /* Decode the center cell (this also validates the ID) */
     garsplus_bbox_t center;
     garsplus_err_t err = garsplus_decode(id, &center);
     if (err != GARSPLUS_OK)
         return err;
 
     int resolution = center.resolution;
-    double latden = GARSPLUS_LAT_BASE_DEG / (100.0 / (double)resolution);
+    double latden = lat_den(resolution);
 
-    /* Determine hemisphere and base absolute latitude */
-    char hemi = id[4];
-    double base_abs_lat;
-    if (hemi == 'B') {
-        base_abs_lat = -center.lat_north; /* south edge in absolute terms */
-    } else {
-        base_abs_lat = center.lat_south;
-    }
+    /*
+     * Number the latitude bands with one signed row index across both
+     * hemispheres: row r spans [r * latden, (r + 1) * latden). Northern band k
+     * is row k and southern band k is row -(k + 1), so rows -1 and 0 meet at
+     * the equator.
+     */
+    int32_t band = decode_lat_letters(&id[5]);
+    int32_t center_row = (id[4] == 'A') ? band : -band - 1;
 
-    double base_lon = center.lon_west;
-
-    /* Iterate over the lat/lon grid around the center cell */
-    double lat_min = base_abs_lat - (double)offset * latden;
-    /* Add a small margin (latden/2.1) to avoid missing cells due to float rounding */
-    double lat_max = base_abs_lat + (double)offset * latden + latden / 2.1;
+    /* Longitude of the center cell's middle, used to line up each row */
+    double center_lon = (center.lon_west + center.lon_east) / 2.0;
 
     int count = 0;
-    for (double ilat = lat_min; ilat <= lat_max; ilat += latden) {
-        double londen = garsplus_londen_calc(ilat, (double)resolution);
+    for (int32_t row = center_row - offset; row <= center_row + offset; row++) {
+        /* Sample at the middle of the band so rounding cannot pick the wrong one */
+        double lat = ((double)row + 0.5) * latden;
+        if (lat <= -90.0 || lat >= 90.0)
+            continue; /* past a pole */
 
-        /* Compute the actual latitude to encode (apply hemisphere) */
-        double encode_lat_val = (hemi == 'B') ? -ilat : ilat;
+        uint32_t row_band = (row >= 0) ? (uint32_t)row : (uint32_t)(-row - 1);
+        double londen = garsplus_londen_calc((double)row_band * latden,
+                                             (double)resolution);
+        int32_t center_col = (int32_t)floor((center_lon + 180.0) / londen);
+        int32_t max_col = (int32_t)floor(360.0 / londen);
 
-        double lon_min = base_lon - ((double)offset * londen - londen / 2.1);
-        double lon_max = base_lon + ((double)offset * londen + londen / 2.1);
+        for (int32_t col = center_col - offset; col <= center_col + offset; col++) {
+            if (col < 0 || col > max_col)
+                continue; /* past the antimeridian */
 
-        for (double ilon = lon_min; ilon <= lon_max; ilon += londen) {
-            if (count >= max_count)
+            double lon = ((double)col + 0.5) * londen - 180.0;
+            if (lon > 180.0)
+                lon = 180.0; /* the last cell in a row extends past 180 */
+
+            if (count >= max_count) {
+                *actual_count = count;
                 return GARSPLUS_ERR_BUFFER_OVERFLOW;
-
-            err = garsplus_encode(encode_lat_val, ilon, resolution,
-                                  neighbors[count], GARSPLUS_ID_SIZE);
-            if (err == GARSPLUS_OK) {
-                count++;
             }
-            /* Skip cells that fall out of valid range (near poles/dateline) */
+
+            if (garsplus_encode(lat, lon, resolution,
+                                neighbors[count], GARSPLUS_ID_SIZE) == GARSPLUS_OK)
+                count++;
         }
     }
 

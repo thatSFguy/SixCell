@@ -5,10 +5,14 @@
  * Grid cells are resolution-sized squares (in meters) covering the globe.
  *
  * ID format: [4-digit resolution][hemisphere A/B][5 base-24 lat letters][8-digit lon]
- * Example:   0050AGYJX04271002  (17 chars)
+ * Example:   0050AAGYJX00427100  (18 chars)
  *
  * The latitude letters use a 24-character alphabet (A-Z, skipping I and O)
  * to avoid confusion with digits 1 and 0.
+ *
+ * Note for AVR (e.g. Arduino Uno): double is 32 bits there, so at small
+ * resolutions positions lose precision and IDs may differ from those computed
+ * on platforms with 64-bit doubles.
  */
 
 #ifndef GARSPLUS_H
@@ -21,8 +25,8 @@ extern "C" {
 #endif
 
 /* --- Constants --- */
-#define GARSPLUS_ID_LEN       17    /* Characters in a grid ID (excluding null) */
-#define GARSPLUS_ID_SIZE      18    /* Buffer size including null terminator */
+#define GARSPLUS_ID_LEN       18    /* Characters in a grid ID (excluding null) */
+#define GARSPLUS_ID_SIZE      19    /* Buffer size including null terminator */
 
 #define GARSPLUS_RES_MIN      2
 #define GARSPLUS_RES_MAX      1000
@@ -78,21 +82,27 @@ garsplus_err_t garsplus_encode(double lat, double lon, int resolution,
 /**
  * Decode a GARSplus grid ID back into a bounding box.
  *
- * @param id   Null-terminated grid ID string (17 chars)
+ * @param id   Null-terminated grid ID string (18 chars)
  * @param bbox Output bounding box
  * @return GARSPLUS_OK on success, error code otherwise
  */
 garsplus_err_t garsplus_decode(const char *id, garsplus_bbox_t *bbox);
 
 /**
- * Get neighboring cell IDs around a given cell.
+ * Get neighboring cell IDs around a given cell, including the cell itself.
+ *
+ * IDs are written row by row from south to north, west to east within a row.
+ * Rows past a pole and cells past the antimeridian (+/-180) are left out, so
+ * fewer than (2*offset+1)^2 IDs may be returned there. The equator is crossed.
  *
  * @param id           Null-terminated grid ID string
  * @param offset       Number of cells in each direction (1 = 3x3, 2 = 5x5, etc.)
  * @param neighbors    Output array of ID buffers
- * @param max_count    Maximum entries in the neighbors array
- * @param actual_count Receives the number of IDs written
- * @return GARSPLUS_OK on success, error code otherwise
+ * @param max_count    Entries in the neighbors array; (2*offset+1)^2 always suffices
+ * @param actual_count Receives the number of IDs written, also when the
+ *                     array was too small
+ * @return GARSPLUS_OK on success, GARSPLUS_ERR_BUFFER_OVERFLOW if max_count
+ *         was too small, GARSPLUS_ERR_INVALID_ID for a bad ID or arguments
  */
 garsplus_err_t garsplus_neighbors(const char *id, int offset,
                                   char neighbors[][GARSPLUS_ID_SIZE],
