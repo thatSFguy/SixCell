@@ -1,5 +1,6 @@
 .pio/
 .vscode/
-extras/test/garsplus_test
+extras/test/sixcell_test
+extras/test/s2_reference.txt
 extras/viewer/land-50m.json
 extras/viewer/check-tmp/

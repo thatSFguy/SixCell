@@ -1,11 +1,32 @@
 {
-  "name": "GARSplus",
-  "version": "2.0.0",
-  "description": "Compact worldwide grid cell IDs: nested, nearly square cells in a 64-bit ID, with byte and text forms",
-  "keywords": "gars, grid, geolocation, gis, embedded, coordinates",
+  "name": "SixCell",
+  "version": "1.0.0",
+  "description": "S2 cell IDs for microcontrollers: the same 64-bit IDs as Google's S2 library, with compact byte and text forms and integer neighbor lookup",
+  "keywords": "s2, s2geometry, geospatial, grid, cell, geolocation, gps, lora, embedded",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thatSFguy/SixCell.git"
+  },
+  "authors": [
+    {
+      "name": "thatSFguy",
+      "url": "https://github.com/thatSFguy",
+      "maintainer": true
+    }
+  ],
   "license": "MIT",
   "frameworks": "*",
   "platforms": "*",
+  "headers": "SixCell.h",
+  "examples": [
+    "examples/*/*.ino"
+  ],
+  "export": {
+    "exclude": [
+      "extras/viewer/land-50m.json",
+      "extras/viewer/check-tmp"
+    ]
+  },
   "build": {
     "srcDir": "src"
   }

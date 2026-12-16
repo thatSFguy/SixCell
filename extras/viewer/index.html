@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GARSplus cell explorer</title>
-<meta name="claude:search" content="An interactive explorer for GARSplus grid cell IDs. Pick a point on a world map or type coordinates to encode it at any of 31 levels, or paste an ID as text, hex or bytes to decode it, and see the cell drawn on the map with its parent cells and neighbors. Shows every form of the ID and checks whether one cell contains another, like a geohash or S2 cell viewer.">
+<title>SixCell cell explorer</title>
+<meta name="claude:search" content="An interactive explorer for SixCell, S2-compatible cell IDs for microcontrollers. Pick a point on a world map or type coordinates to encode it at any of 31 levels, or paste an ID as text, hex, bytes, an S2 token or a decimal S2 cell ID to decode it, and see the cell drawn on the map with its parent cells and neighbors. Shows every form of the ID and checks whether one cell contains another, like a geohash or S2 cell viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -67,7 +67,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
 </head>
 <body>
 <header>
-  <h1>GARSplus cell explorer</h1>
+  <h1>SixCell cell explorer</h1>
   <p>Click the map or type a position to encode it, or paste an ID to decode it. The cell, its parents and its neighbors are drawn on the map.</p>
 </header>
 <main>
@@ -90,8 +90,8 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
       <h2>Decode an ID</h2>
       <div class="inline">
         <div style="flex:0 0 7.5em"><label for="dform">Form</label>
-          <select id="dform"><option value="text">Text</option><option value="hex">Hex ID</option><option value="bytes">Bytes</option></select></div>
-        <div><label for="did">ID</label><input id="did" placeholder="e.g. 7NRYJQZPF4" autocomplete="off" spellcheck="false"></div>
+          <select id="dform"><option value="text">Text</option><option value="hex">Hex ID</option><option value="bytes">Bytes</option><option value="token">S2 token</option><option value="decimal">S2 cell ID (decimal)</option></select></div>
+        <div><label for="did">ID</label><input id="did" placeholder="e.g. 71RH3NB72C" autocomplete="off" spellcheck="false"></div>
       </div>
       <div class="inline"><button id="dgo" type="button">Decode</button></div>
       <p class="err" id="decerr"></p>
@@ -103,6 +103,8 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
         <dt>Text</dt><dd><span class="big" id="ctext"></span><button class="ghost" data-copy="ctext" type="button">Copy</button></dd>
         <dt>Hex ID</dt><dd><code id="chex"></code><button class="ghost" data-copy="chex" type="button">Copy</button></dd>
         <dt>Bytes</dt><dd><code id="cbytes"></code><button class="ghost" data-copy="cbytes" type="button">Copy</button></dd>
+        <dt>S2 token</dt><dd><code id="ctoken"></code><button class="ghost" data-copy="ctoken" type="button">Copy</button></dd>
+        <dt>S2 cell ID</dt><dd><code id="cdec"></code><button class="ghost" data-copy="cdec" type="button">Copy</button></dd>
         <dt>Level</dt><dd id="clevel"></dd>
         <dt>Face</dt><dd id="cface"></dd>
         <dt>Center</dt><dd><code id="ccenter"></code></dd>
@@ -129,7 +131,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
 
     <section>
       <h2>Containment</h2>
-      <label for="cid">Another ID (text, hex or bytes)</label>
+      <label for="cid">Another ID (text, hex, bytes or decimal)</label>
       <input id="cid" placeholder="e.g. a parent or neighbor ID" autocomplete="off" spellcheck="false">
       <p class="verdict" id="cverdict"></p>
       <p class="hint" id="crange"></p>
@@ -142,7 +144,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
         <table><thead><tr><th>Level</th><th>Average edge</th><th>Bytes</th><th>Text</th></tr></thead><tbody id="levels"></tbody></table>
       </details>
     </section>
-    <footer>Coastlines from Natural Earth, via world-atlas (ISC licence). GARSplus 2.0.</footer>
+    <footer>Coastlines from Natural Earth, via world-atlas (ISC licence). SixCell IDs are S2 cell IDs.</footer>
   </div>
 
   <div class="mapwrap">
@@ -160,18 +162,18 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
-<script src="garsplus.js"></script>
+<script src="sixcell.js"></script>
 <script>
 {
-  const G = window.GARS, $ = id => document.getElementById(id);
+  const G = window.SixCell, $ = id => document.getElementById(id);
   const ORANGE = '#ff7a1a', SKY = '#4fb3e8';
   const ERRTEXT = {
     ERR_LAT_RANGE: 'Latitude must be from −90 to 90.',
     ERR_LON_RANGE: 'Longitude must be from −180 to 180.',
     ERR_LEVEL_RANGE: 'Level must be a whole number from 0 to 30.',
-    ERR_INVALID_ID: 'Not a valid GARSplus ID in this form.',
+    ERR_INVALID_ID: 'Not a valid cell ID in this form.',
   };
-  const errLine = e => (ERRTEXT[e] || e) + ' (GARSPLUS_' + e + ')';
+  const errLine = e => (ERRTEXT[e] || e) + ' (SIXCELL_' + e + ')';
   const hex = id => '0x' + id.toString(16).toUpperCase().padStart(16, '0');
   const bytesHex = b => b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
   const size = m => m >= 1000 ? (m / 1000).toFixed(m >= 1e5 ? 0 : 1) + ' km'
@@ -185,6 +187,15 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
   function parseId(form, s) {
     s = s.trim();
     if (form === 'text') return G.fromText(s);
+    if (form === 'token' || form === 'decimal') {
+      let id;
+      if (form === 'token' && /^[0-9a-f]{1,16}$/i.test(s)) id = BigInt('0x' + s.padEnd(16, '0'));
+      else if (form === 'decimal' && /^-?\d{1,20}$/.test(s)) {
+        const v = BigInt(s); /* signed (BigQuery) or unsigned 64-bit */
+        if (v >= -(2n ** 63n) && v < 2n ** 64n) id = BigInt.asUintN(64, v);
+      }
+      return id !== undefined && G.level(id) >= 0 ? { err: G.ERR.OK, id } : { err: G.ERR.INVALID_ID };
+    }
     if (form === 'hex') {
       const h = s.replace(/^0x/i, '').replace(/[\s_]/g, '');
       if (!/^[0-9a-f]{1,16}$/i.test(h)) return { err: G.ERR.INVALID_ID };
@@ -196,7 +207,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
     if (!parts.length || parts.some(p => !/^[0-9a-f]{1,2}$/i.test(p))) return { err: G.ERR.INVALID_ID };
     return G.fromBytes(parts.map(p => parseInt(p, 16)));
   }
-  const guessForm = s => /^\s*0x/i.test(s) || /^\s*[0-9a-f]{16}\s*$/i.test(s) ? 'hex' : /\s/.test(s.trim()) ? 'bytes' : 'text';
+  const guessForm = s => /^\s*(-\d+|\d{14,20})\s*$/.test(s) ? 'decimal' : /^\s*0x/i.test(s) || /^\s*[0-9a-f]{16}\s*$/i.test(s) ? 'hex' : /\s/.test(s.trim()) ? 'bytes' : 'text';
 
   /* --- Map --- */
   const map = L.map('map', { worldCopyJump: true, zoomSnap: 0.5, maxZoom: 28 }).setView([37.8, -122.4], 10);
@@ -311,6 +322,9 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
     const b = G.toBytes(id).bytes;
     $('cbytes').textContent = bytesHex(b);
     $('cbytes').title = b.length + ' bytes';
+    $('ctoken').textContent = G.token(id);
+    $('cdec').textContent = G.signed(id).toString();
+    $('cdec').title = 'As a signed 64-bit integer, the way BigQuery stores it' + (G.signed(id) < 0n ? '; unsigned: ' + id.toString() : '');
     $('clevel').textContent = lvl + ' · average edge ' + size(G.cellSizeM(lvl)) + ' · ' + b.length + ' bytes, ' + G.toText(id).text.length + ' characters';
     $('cface').textContent = FACES[G.face(id)];
     $('ccenter').textContent = ll(G.center(id).point);
@@ -389,7 +403,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
   $('lvnum').addEventListener('change', e => setLevel(e.target.value));
   $('dgo').addEventListener('click', decode);
   $('did').addEventListener('keydown', e => { if (e.key === 'Enter') decode(); });
-  $('dform').addEventListener('change', () => { $('did').placeholder = { text: 'e.g. 7NRYJQZPF4', hex: 'e.g. 0x3D71E95FF6790000', bytes: 'e.g. 3D 71 E9 5F F6 79' }[$('dform').value]; });
+  $('dform').addEventListener('change', () => { $('did').placeholder = { text: 'e.g. 71RH3NB72C', hex: 'e.g. 0x387111D567130000', bytes: 'e.g. 38 71 11 D5 67 13', token: 'e.g. 387111d56713', decimal: 'e.g. 4067051546747273216' }[$('dform').value]; });
   $('offset').addEventListener('change', () => { renderPanel(); drawMap(false); });
   ['showpar', 'shownb'].forEach(k => $(k).addEventListener('change', () => drawMap(false)));
   $('faces').addEventListener('change', drawFaces);
