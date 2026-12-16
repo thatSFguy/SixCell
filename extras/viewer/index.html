@@ -178,6 +178,9 @@ summary{cursor:pointer;font-family:Outfit,Inter,sans-serif;font-weight:600;font-
 .legend span{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .mapopts{position:absolute;z-index:500;right:12px;top:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
 .leaflet-container{font:inherit}
+.check[hidden]{display:none}
+:root[data-theme=dark] .osm{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.5)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .osm{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.5)}}
 .leaflet-tooltip{font:12px ui-monospace,Menlo,monospace}
 footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
 .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px 24px;flex-wrap:wrap}
@@ -295,6 +298,7 @@ pre code{font-size:14px;overflow-wrap:normal;white-space:pre}
   <div class="mapwrap">
     <div id="map" role="application" aria-label="World map: click to encode a point"></div>
     <div class="mapopts">
+      <label class="check" id="streetopt" hidden><input id="street" type="checkbox" checked> Street map</label>
       <label class="check"><input id="faces" type="checkbox"> Cube faces</label>
     </div>
     <div class="legend" aria-hidden="true">
@@ -327,7 +331,7 @@ pre code{font-size:14px;overflow-wrap:normal;white-space:pre}
         <li><strong>Decode:</strong> paste an ID as text (<code>G22RD434HC</code>), hex, bytes, an S2 token (<code>80858690648b</code>) or a decimal S2 cell ID. BigQuery's negative IDs work too.</li>
         <li><strong>Parents and neighbors:</strong> the dashed outlines are the coarser cells that contain this one; the grid around it is its 3 × 3 block, or larger. Select any of them to move to it.</li>
         <li><strong>Containment:</strong> paste a second ID to see whether one cell contains the other, and the range of IDs inside the cell.</li>
-        <li><strong>Cube faces:</strong> turn them on to see the six faces of the cube the grid is built on.</li>
+        <li><strong>Map:</strong> turn off <em>Street map</em> for a plain coastline map that shows cells more clearly, and turn on <em>Cube faces</em> to see the six faces of the cube the grid is built on.</li>
       </ol>
       <p>Everything runs in your browser, using a JavaScript copy of the library that is tested against the C code.</p>
     </section>
@@ -405,7 +409,7 @@ print(cell.level(), cell.ToToken(), cell.ToLatLng())</code></pre>
       </ul>
     </section>
   </div>
-  <footer class="sitefoot">SixCell is an independent project and is not affiliated with Google. Coastlines from Natural Earth, via world-atlas (ISC licence).</footer>
+  <footer class="sitefoot">SixCell is an independent project and is not affiliated with Google. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Coastlines from Natural Earth, via world-atlas (ISC licence).</footer>
 </article>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -466,6 +470,21 @@ print(cell.level(), cell.ToToken(), cell.ToLatLng())</code></pre>
   const color = name => { probe.style.color = 'var(' + name + ')'; return getComputedStyle(probe).color; };
   const landStyle = () => ({ color: color('--coast'), weight: 1, fillColor: color('--land'), fillOpacity: 1 });
   let land = null;
+
+  /* OpenStreetMap tiles where the page has a real web address. Opened from a
+     file or inside a sandboxed preview, tile servers refuse the requests, so
+     the coastline map stands in. */
+  const streetOK = /^https?:$/.test(location.protocol) && !/claude/i.test(location.hostname);
+  const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxNativeZoom: 19, maxZoom: 28, className: 'osm',
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
+  const useStreet = () => streetOK && $('street').checked;
+  function showBase() {
+    if (useStreet()) { street.addTo(map); if (land) land.remove(); }
+    else { street.remove(); if (land) land.addTo(map).bringToBack(); }
+  }
+  $('streetopt').hidden = !streetOK;
+  $('street').addEventListener('change', showBase);
   fetch('land-50m.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .catch(() => fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-50m.json').then(r => r.json()))
     .then(topo => {
@@ -476,8 +495,10 @@ print(cell.level(), cell.ToToken(), cell.ToLatLng())</code></pre>
       const copies = [-360, 0, 360].map(dx => ({ type: 'Feature', geometry: { type: 'MultiPolygon',
         coordinates: polys.map(poly => poly.map(ring => ring.map(([x, y]) => [x + dx, y]))) } }));
       land = L.geoJSON({ type: 'FeatureCollection', features: copies }, { interactive: false, style: landStyle,
-        attribution: 'Coastlines: Natural Earth' }).addTo(map).bringToBack();
+        attribution: 'Coastlines: Natural Earth' });
+      showBase();
     }).catch(e => console.warn('Coastlines unavailable:', e));
+  showBase();
 
   /* Make a ring's longitudes continuous; close one that circles a pole over the pole */
   function unwrapRing(ring) {
