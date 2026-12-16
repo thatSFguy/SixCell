@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GARSplus cell explorer</title>
+<meta name="claude:search" content="An interactive explorer for GARSplus grid cell IDs. Pick a point on a world map or type coordinates to encode it at any of 31 levels, or paste an ID as text, hex or bytes to decode it, and see the cell drawn on the map with its parent cells and neighbors. Shows every form of the ID and checks whether one cell contains another, like a geohash or S2 cell viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8eef6);--quiet:light-dark(#4a5b72,#9fb0c6);--sky:#4fb3e8;--band:light-dark(#4fb3e8,#123552);--band-ink:light-dark(#10223a,#e8eef6);--orange:#ff7a1a;--line:light-dark(#d5dde7,#26405e);--field:light-dark(#f4f7fa,#102540);--sea:light-dark(#cfe6f5,#0e2236);--land:light-dark(#f7f3ea,#1d3350);--coast:light-dark(#9bb3c7,#3c5f84)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;font-weight:600;margin:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05}
+h2{font-size:18px;margin-bottom:10px}
+header{background:var(--band);color:var(--band-ink);padding:20px clamp(16px,3vw,32px) 18px}
+header p{margin:6px 0 0;max-width:70ch}
+main{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);height:calc(100vh - 112px);min-height:560px}
+#panel{overflow-y:auto;border-right:1px solid var(--line)}
+section{padding:18px clamp(16px,2.5vw,24px);border-bottom:1px solid var(--line)}
+#map{height:100%;background:var(--sea);font:inherit}
+.mapwrap{position:relative;min-height:360px}
+label{display:block;font-size:14px;color:var(--quiet);margin-bottom:4px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--orange)}
+input[type=checkbox]{width:20px;min-height:20px;accent-color:var(--orange);margin:0}
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+button{min-height:44px;padding:8px 16px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font-weight:600;cursor:pointer}
+button.ghost{background:none;color:var(--ink);border:1px solid var(--line);min-height:36px;padding:4px 10px;font-size:14px;font-weight:400}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.lv{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:12px;align-items:center;margin-top:12px}
+.hint{font-size:14px;color:var(--quiet);margin:8px 0 0}
+.err{color:light-dark(#b3261e,#ff8a80);font-size:14px;margin:8px 0 0;min-height:1em}
+.err:empty{display:none}
+.inline{display:flex;gap:8px;align-items:end;margin-top:12px}
+.inline>div{flex:1}
+dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 12px;margin:0;font-size:15px}
+dt{color:var(--quiet)}
+dd{margin:0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.big{font:600 22px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{background:var(--field);color:var(--ink);border:1px solid var(--line);font:13px ui-monospace,SFMono-Regular,Menlo,monospace;min-height:36px;padding:4px 8px;border-radius:6px;font-weight:400}
+.chip b{font:600 11px Inter,sans-serif;color:var(--quiet);margin-right:6px}
+.chip.on{border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);margin:0}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.verdict{font-weight:600;margin:10px 0 4px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+th,td{text-align:end;padding:4px 6px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:start}
+tr.on td{background:color-mix(in srgb,var(--orange) 16%,transparent);font-weight:600}
+summary{cursor:pointer;font-family:Outfit,Inter,sans-serif;font-weight:600;font-size:18px}
+.legend{position:absolute;z-index:500;left:12px;bottom:28px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;display:grid;gap:4px}
+.legend span{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.mapopts{position:absolute;z-index:500;right:12px;top:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
+.note{position:absolute;z-index:500;left:50%;transform:translateX(-50%);top:12px;max-width:min(440px,70%);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--quiet)}
+.note[hidden]{display:none}
+.leaflet-container{font:inherit}
+.leaflet-tooltip{font:12px ui-monospace,Menlo,monospace}
+footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr);height:auto}.mapwrap{order:-1;height:58vh}#panel{border-right:0;overflow:visible}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>GARSplus cell explorer</h1>
+  <p>Click the map or type a position to encode it, or paste an ID to decode it. The cell, its parents and its neighbors are drawn on the map.</p>
+</header>
+<main>
+  <div id="panel">
+    <section>
+      <h2>Encode a position</h2>
+      <div class="row">
+        <div><label for="lat">Latitude</label><input id="lat" type="number" step="any" inputmode="decimal" value="37.8199"></div>
+        <div><label for="lon">Longitude</label><input id="lon" type="number" step="any" inputmode="decimal" value="-122.4783"></div>
+      </div>
+      <div class="lv">
+        <div><label for="level">Level <span id="lvsize"></span></label><input id="level" type="range" min="0" max="30" value="12"></div>
+        <div><label for="lvnum">Level</label><input id="lvnum" type="number" min="0" max="30" value="12"></div>
+      </div>
+      <p class="err" id="encerr"></p>
+      <p class="hint">Tip: click anywhere on the map to encode that point.</p>
+    </section>
+
+    <section>
+      <h2>Decode an ID</h2>
+      <div class="inline">
+        <div style="flex:0 0 7.5em"><label for="dform">Form</label>
+          <select id="dform"><option value="text">Text</option><option value="hex">Hex ID</option><option value="bytes">Bytes</option></select></div>
+        <div><label for="did">ID</label><input id="did" placeholder="e.g. 7NRYJQZPF4" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="inline"><button id="dgo" type="button">Decode</button></div>
+      <p class="err" id="decerr"></p>
+    </section>
+
+    <section>
+      <h2>Cell</h2>
+      <dl>
+        <dt>Text</dt><dd><span class="big" id="ctext"></span><button class="ghost" data-copy="ctext" type="button">Copy</button></dd>
+        <dt>Hex ID</dt><dd><code id="chex"></code><button class="ghost" data-copy="chex" type="button">Copy</button></dd>
+        <dt>Bytes</dt><dd><code id="cbytes"></code><button class="ghost" data-copy="cbytes" type="button">Copy</button></dd>
+        <dt>Level</dt><dd id="clevel"></dd>
+        <dt>Face</dt><dd id="cface"></dd>
+        <dt>Center</dt><dd><code id="ccenter"></code></dd>
+        <dt>Corners</dt><dd><code id="ccorners"></code></dd>
+      </dl>
+      <p class="hint" id="copied" aria-live="polite"></p>
+    </section>
+
+    <section>
+      <div class="head"><h2>Parents</h2><label class="check"><input id="showpar" type="checkbox" checked> Draw</label></div>
+      <p class="hint">The cell at each coarser level that contains this one. Select one to move up.</p>
+      <div class="chips" id="parents"></div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Neighbors</h2><label class="check"><input id="shownb" type="checkbox" checked> Draw</label></div>
+      <div class="lv" style="grid-template-columns:minmax(0,1fr)">
+        <div><label for="offset">Block around the cell</label>
+          <select id="offset"><option value="1">3 × 3 (offset 1)</option><option value="2">5 × 5 (offset 2)</option><option value="3">7 × 7 (offset 3)</option><option value="0">The cell only (offset 0)</option></select></div>
+      </div>
+      <p class="hint" id="nbcount"></p>
+      <div class="chips" id="neighbors"></div>
+    </section>
+
+    <section>
+      <h2>Containment</h2>
+      <label for="cid">Another ID (text, hex or bytes)</label>
+      <input id="cid" placeholder="e.g. a parent or neighbor ID" autocomplete="off" spellcheck="false">
+      <p class="verdict" id="cverdict"></p>
+      <p class="hint" id="crange"></p>
+    </section>
+
+    <section>
+      <details>
+        <summary>Levels</summary>
+        <p class="hint">Average cell edge, and the length of the compact forms at each level.</p>
+        <table><thead><tr><th>Level</th><th>Average edge</th><th>Bytes</th><th>Text</th></tr></thead><tbody id="levels"></tbody></table>
+      </details>
+    </section>
+    <footer>Map data © OpenStreetMap contributors. Coastlines from Natural Earth, via world-atlas (ISC licence). GARSplus 2.0.</footer>
+  </div>
+
+  <div class="mapwrap">
+    <div id="map" role="application" aria-label="World map: click to encode a point"></div>
+    <div class="mapopts">
+      <label class="check"><input id="faces" type="checkbox"> Cube faces</label>
+    </div>
+    <p class="note" id="tilenote" hidden>Street map tiles cannot load in this view, so coastlines are drawn instead.</p>
+    <div class="legend" aria-hidden="true">
+      <div><span style="background:#ff7a1a"></span>Cell</div>
+      <div><span style="border:2px dashed #4fb3e8"></span>Parents</div>
+      <div><span style="border:1px solid currentColor"></span>Neighbors</div>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="garsplus.js"></script>
+<script>
+{
+  const G = window.GARS, $ = id => document.getElementById(id);
+  const ORANGE = '#ff7a1a', SKY = '#4fb3e8';
+  const ERRTEXT = {
+    ERR_LAT_RANGE: 'Latitude must be from −90 to 90.',
+    ERR_LON_RANGE: 'Longitude must be from −180 to 180.',
+    ERR_LEVEL_RANGE: 'Level must be a whole number from 0 to 30.',
+    ERR_INVALID_ID: 'Not a valid GARSplus ID in this form.',
+  };
+  const errLine = e => (ERRTEXT[e] || e) + ' (GARSPLUS_' + e + ')';
+  const hex = id => '0x' + id.toString(16).toUpperCase().padStart(16, '0');
+  const bytesHex = b => b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+  const size = m => m >= 1000 ? (m / 1000).toFixed(m >= 1e5 ? 0 : 1) + ' km'
+    : m >= 1 ? m.toFixed(m >= 100 ? 0 : 1) + ' m' : m >= 0.01 ? (m * 100).toFixed(1) + ' cm' : (m * 1000).toFixed(1) + ' mm';
+  const ll = p => p.lat.toFixed(7) + ', ' + p.lon.toFixed(7);
+  const FACES = ['0 · faces lon 0°', '1 · faces lon 90°', '2 · North Pole', '3 · faces lon 180°', '4 · faces lon −90°', '5 · South Pole'];
+
+  const state = { id: null, point: null };
+
+  /* --- Parsing IDs in any form --- */
+  function parseId(form, s) {
+    s = s.trim();
+    if (form === 'text') return G.fromText(s);
+    if (form === 'hex') {
+      const h = s.replace(/^0x/i, '').replace(/[\s_]/g, '');
+      if (!/^[0-9a-f]{1,16}$/i.test(h)) return { err: G.ERR.INVALID_ID };
+      const id = BigInt('0x' + h);
+      return G.level(id) < 0 ? { err: G.ERR.INVALID_ID } : { err: G.ERR.OK, id };
+    }
+    let parts = s.replace(/0x/gi, ' ').split(/[\s,:]+/).filter(Boolean);
+    if (parts.length === 1 && parts[0].length > 2) parts = parts[0].match(/.{1,2}/g);
+    if (!parts.length || parts.some(p => !/^[0-9a-f]{1,2}$/i.test(p))) return { err: G.ERR.INVALID_ID };
+    return G.fromBytes(parts.map(p => parseInt(p, 16)));
+  }
+  const guessForm = s => /^\s*0x/i.test(s) || /^\s*[0-9a-f]{16}\s*$/i.test(s) ? 'hex' : /\s/.test(s.trim()) ? 'bytes' : 'text';
+
+  /* --- Map --- */
+  const map = L.map('map', { worldCopyJump: true, zoomSnap: 0.5 }).setView([37.8, -122.4], 10);
+  map.attributionControl.setPrefix(false);
+  let tilesFailed = false;
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' })
+    .on('tileerror', () => { if (!tilesFailed) { tilesFailed = true; $('tilenote').hidden = false; } })
+    .addTo(map);
+  /* Resolve a CSS colour variable (which may use light-dark()) to a plain colour for SVG */
+  const probe = document.createElement('i');
+  document.body.append(probe);
+  const color = name => { probe.style.color = 'var(' + name + ')'; return getComputedStyle(probe).color; };
+  const landStyle = () => ({ color: color('--coast'), weight: 1, fillColor: color('--land'), fillOpacity: 1 });
+  let land = null;
+  fetch('land-50m.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .catch(() => fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-50m.json').then(r => r.json()))
+    .then(topo => {
+      const f = topojson.feature(topo, topo.objects.land);
+      const polys = (f.features ? f.features.map(x => x.geometry) : [f.geometry])
+        .flatMap(g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates).map(poly => poly.map(unwrapRing));
+      /* Three copies, so land beside the antimeridian shows on both sides of it */
+      const copies = [-360, 0, 360].map(dx => ({ type: 'Feature', geometry: { type: 'MultiPolygon',
+        coordinates: polys.map(poly => poly.map(ring => ring.map(([x, y]) => [x + dx, y]))) } }));
+      land = L.geoJSON({ type: 'FeatureCollection', features: copies }, { interactive: false, style: landStyle,
+        attribution: 'Coastlines: Natural Earth' }).addTo(map).bringToBack();
+    }).catch(e => console.warn('Coastlines unavailable:', e));
+
+  /* Make a ring's longitudes continuous; close one that circles a pole over the pole */
+  function unwrapRing(ring) {
+    const out = [];
+    let lon = ring[0][0], turn = 0;
+    ring.forEach((p, k) => {
+      if (k) { let d = p[0] - ring[k - 1][0]; d -= 360 * Math.round(d / 360); lon += d; turn += d; }
+      out.push([lon, p[1]]);
+    });
+    if (Math.abs(turn) > 180) {
+      const pole = ring.reduce((sum, p) => sum + p[1], 0) > 0 ? 89.9 : -89.9;
+      out.push([out.at(-1)[0], pole], [out[0][0], pole]);
+    }
+    return out;
+  }
+
+  const groups = { faces: L.layerGroup().addTo(map), parents: L.layerGroup().addTo(map), neighbors: L.layerGroup().addTo(map), cell: L.layerGroup().addTo(map) };
+
+  /* Outline as map coordinates: continuous longitudes near refLon, closed over a pole when it circles one */
+  function shape(id, refLon) {
+    const lvl = G.level(id), steps = lvl <= 4 ? 48 : lvl <= 10 ? 12 : 2;
+    const pts = G.outline(id, steps).points;
+    const out = [];
+    let lon = pts[0].lon, turn = 0;
+    lon += 360 * Math.round((refLon - lon) / 360);
+    pts.forEach((p, k) => {
+      if (k) { let d = p.lon - pts[k - 1].lon; d -= 360 * Math.round(d / 360); lon += d; turn += d; }
+      out.push([Math.max(-85, Math.min(85, p.lat)), lon]);
+    });
+    let d = pts[0].lon - pts.at(-1).lon; d -= 360 * Math.round(d / 360); turn += d;
+    if (Math.abs(turn) > 180) {
+      const pole = G.center(id).point.lat > 0 ? 85 : -85;
+      out.push([pole, out.at(-1)[1]], [pole, out[0][1]]);
+    }
+    return out;
+  }
+
+  function drawFaces() {
+    groups.faces.clearLayers();
+    if (!$('faces').checked) return;
+    for (let f = 0; f < 6; f++) {
+      const id = (BigInt(f) << 61n) | (1n << 60n), c = G.center(id).point;
+      L.polygon(shape(id, c.lon), { color: '#7a5af5', weight: 1.5, fill: false, interactive: false }).addTo(groups.faces);
+      L.tooltip({ permanent: true, direction: 'center', className: '' }).setLatLng([Math.max(-70, Math.min(70, c.lat)), c.lon])
+        .setContent('Face ' + FACES[f]).addTo(groups.faces);
+    }
+  }
+
+  function drawMap(fit) {
+    Object.values(groups).forEach(g => g !== groups.faces && g.clearLayers());
+    if (state.id === null) return;
+    const c = G.center(state.id).point, ref = state.point ? state.point.lon : c.lon;
+    const cellShape = shape(state.id, ref);
+    if ($('showpar').checked) {
+      const lvl = G.level(state.id);
+      for (let p = Math.max(0, lvl - 6); p < lvl; p++) {
+        const pid = G.parent(state.id, p).id;
+        L.polygon(shape(pid, ref), { color: SKY, weight: 2, dashArray: '6 5', fill: false })
+          .bindTooltip('Level ' + p + ' · ' + G.toText(pid).text, { sticky: true }).addTo(groups.parents);
+      }
+    }
+    if ($('shownb').checked) {
+      const r = G.neighbors(state.id, Number($('offset').value));
+      if (r.err === G.ERR.OK) r.ids.filter(n => n !== state.id).forEach(n => {
+        L.polygon(shape(n, ref), { color: color('--ink'), weight: 1, fillOpacity: 0.05 })
+          .bindTooltip(G.toText(n).text, { sticky: true }).on('click', e => { L.DomEvent.stop(e); select(n, null, true); })
+          .addTo(groups.neighbors);
+      });
+    }
+    L.polygon(cellShape, { color: ORANGE, weight: 2.5, fillColor: ORANGE, fillOpacity: 0.18, interactive: false }).addTo(groups.cell);
+    if (state.point) L.circleMarker([state.point.lat, state.point.lon], { radius: 5, color: '#10223a', weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(groups.cell);
+    if (fit) map.fitBounds(L.latLngBounds(cellShape).pad(G.level(state.id) < 3 ? 0.05 : 1.2), { maxZoom: 19, animate: false });
+  }
+
+  /* --- Panel --- */
+  function chip(id, label, on) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (on ? ' on' : '');
+    if (label !== null) { const t = document.createElement('b'); t.textContent = label; b.append(t); }
+    b.append(G.toText(id).text);
+    b.addEventListener('click', () => select(id, null, true));
+    return b;
+  }
+
+  function renderPanel() {
+    const id = state.id, lvl = G.level(id);
+    $('ctext').textContent = G.toText(id).text;
+    $('chex').textContent = hex(id);
+    const b = G.toBytes(id).bytes;
+    $('cbytes').textContent = bytesHex(b);
+    $('cbytes').title = b.length + ' bytes';
+    $('clevel').textContent = lvl + ' · average edge ' + size(G.cellSizeM(lvl)) + ' · ' + b.length + ' bytes, ' + G.toText(id).text.length + ' characters';
+    $('cface').textContent = FACES[G.face(id)];
+    $('ccenter').textContent = ll(G.center(id).point);
+    $('ccorners').textContent = G.corners(id).points.map(ll).join('\n');
+    $('ccorners').style.whiteSpace = 'pre-line';
+
+    const par = $('parents');
+    par.replaceChildren();
+    for (let p = 0; p <= lvl; p++) par.append(chip(G.parent(id, p).id, 'L' + p, p === lvl));
+
+    const nb = $('neighbors'), r = G.neighbors(id, Number($('offset').value));
+    nb.replaceChildren();
+    if (r.err !== G.ERR.OK) {
+      $('nbcount').textContent = 'At level ' + lvl + ' the offset must be smaller than ' + 2 ** lvl + '.';
+    } else {
+      const side = 2 * Number($('offset').value) + 1;
+      $('nbcount').textContent = r.ids.length + ' cells' + (r.ids.length < side * side ? ', fewer than ' + side * side + ' because a cube corner is within reach' : '') + '. Listed row by row in the face grid.';
+      r.ids.forEach(n => nb.append(chip(n, null, n === id)));
+    }
+    renderContains();
+    document.querySelectorAll('#levels tr').forEach((tr, k) => tr.classList.toggle('on', k === lvl));
+  }
+
+  function renderContains() {
+    const s = $('cid').value, A = state.id;
+    const m = A & -A;
+    $('crange').textContent = 'Every cell inside ' + G.toText(A).text + ' has an ID from ' + hex(A - m + 1n) + ' to ' + hex(A + m - 1n) + '.';
+    if (!s.trim()) { $('cverdict').textContent = ''; return; }
+    const r = parseId(guessForm(s), s);
+    if (r.err !== G.ERR.OK) { $('cverdict').textContent = errLine(r.err); return; }
+    const B = r.id, la = G.level(A), lb = G.level(B), bt = G.toText(B).text, at = G.toText(A).text;
+    $('cverdict').textContent = B === A ? 'That is the selected cell.'
+      : lb > la && G.parent(B, la).id === A ? at + ' contains ' + bt + ' (level ' + lb + ').'
+      : la > lb && G.parent(A, lb).id === B ? bt + ' (level ' + lb + ') contains ' + at + '.'
+      : 'Neither cell contains the other.';
+  }
+
+  function select(id, point, fit) {
+    state.id = id;
+    state.point = point;
+    const lvl = G.level(id);
+    $('level').value = lvl;
+    $('lvnum').value = lvl;
+    $('lvsize').textContent = '· ' + size(G.cellSizeM(lvl));
+    renderPanel();
+    drawMap(fit);
+  }
+
+  function encodeFromFields(fit) {
+    const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value), lvl = Number($('lvnum').value);
+    const r = G.encode(lat, lon, lvl);
+    $('encerr').textContent = r.err === G.ERR.OK ? '' : errLine(r.err);
+    if (r.err === G.ERR.OK) select(r.id, { lat, lon }, fit);
+  }
+
+  function setLevel(v) {
+    $('level').value = v;
+    $('lvnum').value = v;
+    if (!state.point && state.id !== null) {
+      const c = G.center(state.id).point;
+      $('lat').value = c.lat.toFixed(7);
+      $('lon').value = c.lon.toFixed(7);
+    }
+    encodeFromFields(true);
+  }
+
+  function decode() {
+    const r = parseId($('dform').value, $('did').value);
+    $('decerr').textContent = r.err === G.ERR.OK ? '' : errLine(r.err);
+    if (r.err === G.ERR.OK) select(r.id, null, true);
+  }
+
+  /* --- Events --- */
+  ['lat', 'lon'].forEach(k => $(k).addEventListener('change', () => encodeFromFields(true)));
+  $('level').addEventListener('input', e => setLevel(e.target.value));
+  $('lvnum').addEventListener('change', e => setLevel(e.target.value));
+  $('dgo').addEventListener('click', decode);
+  $('did').addEventListener('keydown', e => { if (e.key === 'Enter') decode(); });
+  $('dform').addEventListener('change', () => { $('did').placeholder = { text: 'e.g. 7NRYJQZPF4', hex: 'e.g. 0x3D71E95FF6790000', bytes: 'e.g. 3D 71 E9 5F F6 79' }[$('dform').value]; });
+  $('offset').addEventListener('change', () => { renderPanel(); drawMap(false); });
+  ['showpar', 'shownb'].forEach(k => $(k).addEventListener('change', () => drawMap(false)));
+  $('faces').addEventListener('change', drawFaces);
+  $('cid').addEventListener('input', renderContains);
+  map.on('click', e => {
+    const p = e.latlng.wrap();
+    $('lat').value = p.lat.toFixed(7);
+    $('lon').value = p.lng.toFixed(7);
+    encodeFromFields(false);
+  });
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); $('copied').textContent = 'Copied.'; }
+    catch { $('copied').textContent = 'Copying was blocked; select the text instead.'; }
+    setTimeout(() => { $('copied').textContent = ''; }, 2000);
+  }));
+
+  /* Levels table */
+  const rows = [];
+  for (let l = 0; l <= 30; l++)
+    rows.push('<tr><td>' + l + '</td><td>' + size(G.cellSizeM(l)) + '</td><td>' + Math.floor((2 * l + 11) / 8) + '</td><td>' + Math.floor((2 * l + 8) / 5) + '</td></tr>');
+  $('levels').innerHTML = rows.join('');
+  $('levels').addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) setLevel(tr.rowIndex - 1); });
+
+  /* Follow the viewer's theme */
+  const retheme = () => { if (land) land.setStyle(landStyle()); drawMap(false); };
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+
+  encodeFromFields(true);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

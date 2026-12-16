@@ -1,3 +1,5 @@
 .pio/
 .vscode/
 extras/test/garsplus_test
+extras/viewer/land-50m.json
+extras/viewer/check-tmp/
