@@ -9,6 +9,10 @@
  *
  * The latitude letters use a 24-character alphabet (A-Z, skipping I and O)
  * to avoid confusion with digits 1 and 0.
+ *
+ * Note for AVR (e.g. Arduino Uno): double is 32 bits there, so at small
+ * resolutions positions lose precision and IDs may differ from those computed
+ * on platforms with 64-bit doubles.
  */
 
 #ifndef GARSPLUS_H
@@ -85,14 +89,20 @@ garsplus_err_t garsplus_encode(double lat, double lon, int resolution,
 garsplus_err_t garsplus_decode(const char *id, garsplus_bbox_t *bbox);
 
 /**
- * Get neighboring cell IDs around a given cell.
+ * Get neighboring cell IDs around a given cell, including the cell itself.
+ *
+ * IDs are written row by row from south to north, west to east within a row.
+ * Rows past a pole and cells past the antimeridian (+/-180) are left out, so
+ * fewer than (2*offset+1)^2 IDs may be returned there. The equator is crossed.
  *
  * @param id           Null-terminated grid ID string
  * @param offset       Number of cells in each direction (1 = 3x3, 2 = 5x5, etc.)
  * @param neighbors    Output array of ID buffers
- * @param max_count    Maximum entries in the neighbors array
- * @param actual_count Receives the number of IDs written
- * @return GARSPLUS_OK on success, error code otherwise
+ * @param max_count    Entries in the neighbors array; (2*offset+1)^2 always suffices
+ * @param actual_count Receives the number of IDs written, also when the
+ *                     array was too small
+ * @return GARSPLUS_OK on success, GARSPLUS_ERR_BUFFER_OVERFLOW if max_count
+ *         was too small, GARSPLUS_ERR_INVALID_ID for a bad ID or arguments
  */
 garsplus_err_t garsplus_neighbors(const char *id, int offset,
                                   char neighbors[][GARSPLUS_ID_SIZE],
