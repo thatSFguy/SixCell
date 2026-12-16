@@ -58,8 +58,6 @@ summary{cursor:pointer;font-family:Outfit,Inter,sans-serif;font-weight:600;font-
 .legend{position:absolute;z-index:500;left:12px;bottom:28px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;display:grid;gap:4px}
 .legend span{display:inline-block;width:18px;height:10px;margin-right:6px;vertical-align:middle;border-radius:2px}
 .mapopts{position:absolute;z-index:500;right:12px;top:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
-.note{position:absolute;z-index:500;left:50%;transform:translateX(-50%);top:12px;max-width:min(440px,70%);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--quiet)}
-.note[hidden]{display:none}
 .leaflet-container{font:inherit}
 .leaflet-tooltip{font:12px ui-monospace,Menlo,monospace}
 footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
@@ -144,7 +142,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
         <table><thead><tr><th>Level</th><th>Average edge</th><th>Bytes</th><th>Text</th></tr></thead><tbody id="levels"></tbody></table>
       </details>
     </section>
-    <footer>Map data © OpenStreetMap contributors. Coastlines from Natural Earth, via world-atlas (ISC licence). GARSplus 2.0.</footer>
+    <footer>Coastlines from Natural Earth, via world-atlas (ISC licence). GARSplus 2.0.</footer>
   </div>
 
   <div class="mapwrap">
@@ -152,7 +150,6 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
     <div class="mapopts">
       <label class="check"><input id="faces" type="checkbox"> Cube faces</label>
     </div>
-    <p class="note" id="tilenote" hidden>Street map tiles cannot load in this view, so coastlines are drawn instead.</p>
     <div class="legend" aria-hidden="true">
       <div><span style="background:#ff7a1a"></span>Cell</div>
       <div><span style="border:2px dashed #4fb3e8"></span>Parents</div>
@@ -202,12 +199,8 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
   const guessForm = s => /^\s*0x/i.test(s) || /^\s*[0-9a-f]{16}\s*$/i.test(s) ? 'hex' : /\s/.test(s.trim()) ? 'bytes' : 'text';
 
   /* --- Map --- */
-  const map = L.map('map', { worldCopyJump: true, zoomSnap: 0.5 }).setView([37.8, -122.4], 10);
+  const map = L.map('map', { worldCopyJump: true, zoomSnap: 0.5, maxZoom: 28 }).setView([37.8, -122.4], 10);
   map.attributionControl.setPrefix(false);
-  let tilesFailed = false;
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' })
-    .on('tileerror', () => { if (!tilesFailed) { tilesFailed = true; $('tilenote').hidden = false; } })
-    .addTo(map);
   /* Resolve a CSS colour variable (which may use light-dark()) to a plain colour for SVG */
   const probe = document.createElement('i');
   document.body.append(probe);
@@ -297,7 +290,7 @@ footer{padding:14px clamp(16px,2.5vw,24px);font-size:13px;color:var(--quiet)}
     }
     L.polygon(cellShape, { color: ORANGE, weight: 2.5, fillColor: ORANGE, fillOpacity: 0.18, interactive: false }).addTo(groups.cell);
     if (state.point) L.circleMarker([state.point.lat, state.point.lon], { radius: 5, color: '#10223a', weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(groups.cell);
-    if (fit) map.fitBounds(L.latLngBounds(cellShape).pad(G.level(state.id) < 3 ? 0.05 : 1.2), { maxZoom: 19, animate: false });
+    if (fit) map.fitBounds(L.latLngBounds(cellShape).pad(G.level(state.id) < 3 ? 0.05 : 1.2), { maxZoom: 28, animate: false });
   }
 
   /* --- Panel --- */
